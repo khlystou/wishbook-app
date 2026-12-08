@@ -10,7 +10,6 @@ import {
   Cake,
   CarFront,
   Check,
-  ChevronRight,
   Clapperboard,
   Dice5,
   Download,
@@ -33,8 +32,8 @@ type Art = "sparkles" | "gift" | "gamepad" | "burger" | "dice" | "heart" | "shop
 const DEFAULT_ICON_LAYOUT = { x: 0, y: 0, size: 100 };
 type IconLayout = typeof DEFAULT_ICON_LAYOUT;
 type Wish = { text: string; palette: number; art: Art; image?: string; iconLayout?: IconLayout };
-type Template = "classic" | "frame" | "minimal" | "ticket" | "ribbon";
-type Pattern = "confetti" | "dots" | "waves" | "plain";
+type Template = "classic" | "frame" | "minimal" | "ticket" | "ribbon" | "newyear" | "birthday";
+type Pattern = "confetti" | "dots" | "waves" | "plain" | "snowflakes" | "color-dots" | "stars" | "hearts";
 const PRINT_FORMATS = {
   "9x13": { label: "9 × 13 см", width: 130, height: 90 },
   "10x15": { label: "10 × 15 см", width: 150, height: 100 },
@@ -47,10 +46,21 @@ function getPrintFormat(format?: PrintFormat) {
   return PRINT_FORMATS[format ?? "10x15"] ?? PRINT_FORMATS["10x15"];
 }
 
-type Book = {
+type PageAppearance = {
+  backgroundImage?: string;
+  backgroundOpacity?: number;
+  backgroundColor?: string;
+  accentColor?: string;
+  textColor?: string;
+};
+
+type Book = PageAppearance & {
+  pageAppearance?: Record<string, PageAppearance>;
   printFormat?: PrintFormat;
   template?: Template;
   pattern?: Pattern;
+  patternDensity?: number;
+  patternSeed?: number;
   backgroundImage?: string;
   backgroundColor?: string;
   accentColor?: string;
@@ -222,24 +232,54 @@ function CardArt({ art, accent, image, layout = DEFAULT_ICON_LAYOUT, onChange }:
   );
 }
 
+function PatternArtwork({ pattern, density, seed }: { pattern: Pattern; density: number; seed: number }) {
+  if (pattern === "plain") return null;
+  let state = seed >>> 0;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  return (
+    <svg className="pattern-artwork" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true">
+      {Array.from({ length: Math.min(100, Math.max(8, density)) }, (_, index) => {
+        const x = 4 + random() * 292;
+        const y = 4 + random() * 192;
+        const angle = random() * 360;
+        const size = 2 + random() * 2;
+        const color = ["#e16d91", "#e7b441", "#58aca4", "#8c79bd"][index % 4];
+        return (
+          <g key={index} transform={`translate(${x} ${y}) rotate(${angle}) scale(${size})`}
+            fill="none" stroke="currentColor" strokeWidth=".45" opacity=".28">
+            {pattern === "snowflakes" ? <path d="M0-2v4M-1.73-1l3.46 2m-3.46 0 3.46-2M-.7-1.6 0-1l.7-.6m-1.4 3.2L0 1l.7.6" /> :
+              pattern === "stars" ? <path fill="currentColor" stroke="none" d="m0-2 .6 1.3 1.4.2-1 1 .2 1.5L0 1.3-1.2 2l.2-1.5-1-1 1.4-.2Z" /> :
+              pattern === "hearts" ? <path fill="currentColor" stroke="none" d="M0 1.8C-4-.5-1.5-3 0-1.2 1.5-3 4-.5 0 1.8Z" /> :
+              pattern === "waves" ? <path d="M-3 0Q-1.5-2 0 0T3 0" /> :
+              pattern === "confetti" ? <path stroke={color} strokeWidth="1" d="M-1-1 1 1" /> :
+              <circle r="1" fill={pattern === "color-dots" ? color : "currentColor"} stroke="none" />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kind: "cover" | "rules" | "wish"; wishIndex?: number; onIconChange?: (layout: IconLayout) => void }) {
   const wish = book.wishes[wishIndex] ?? makeWish(wishIndex);
   const palette = PALETTES[kind === "wish" ? wish.palette : book.coverPalette] ?? PALETTES[0];
-  const accent = book.accentColor ?? palette.accent;
+  const appearance = { ...book, ...book.pageAppearance?.[kind === "wish" ? `wish-${wishIndex}` : kind] };
+  const accent = appearance.accentColor ?? book.accentColor ?? PALETTES[book.coverPalette]?.accent ?? palette.accent;
   const { width, height } = getPrintFormat(book.printFormat);
   const headline = wish.text.trim() || "Ваше желание";
   return (
     <article
-      className={`book-card book-card--${kind} template-${book.template ?? "classic"} pattern-${book.pattern ?? "confetti"}`}
-      style={{ aspectRatio: `${width} / ${height}`, backgroundColor: book.backgroundColor ?? palette.bg, color: book.textColor, ["--card-accent" as string]: accent, ["--card-soft" as string]: palette.soft }}
+      className={`book-card book-card--${kind} template-${book.template ?? "classic"} generated-pattern`}
+      style={{ aspectRatio: `${width} / ${height}`, backgroundColor: appearance.backgroundColor ?? PALETTES[book.coverPalette]?.bg ?? palette.bg, color: appearance.textColor ?? "#253456", ["--card-accent" as string]: accent, ["--card-soft" as string]: palette.soft }}
       aria-label={kind === "cover" ? "Обложка" : kind === "rules" ? "Правила" : `Чек: ${headline}`}
     >
-      {book.backgroundImage && <img className="card-background" src={book.backgroundImage} alt="" />}
-      <span className="confetti confetti--one" />
-      <span className="confetti confetti--two" />
-      <span className="confetti confetti--three" />
-      <Star className="card-star card-star--one" fill="#ffbd45" stroke="none" aria-hidden="true" />
-      <Star className="card-star card-star--two" fill="var(--card-accent)" stroke="none" aria-hidden="true" />
+      {appearance.backgroundImage && <img className="card-background" src={appearance.backgroundImage}
+        style={{ opacity: (appearance.backgroundOpacity ?? 28) / 100 }} alt="" />}
+      <PatternArtwork pattern={book.pattern ?? "plain"} density={book.patternDensity ?? 36}
+        seed={book.patternSeed ?? 42} />
       <div className="card-main">
         {kind === "cover" && (
           <>
@@ -478,7 +518,7 @@ function ProjectLanding({ onStart }: { onStart: () => void }) {
           <h1>Маленькие чеки для больших радостей</h1>
           <p>Создайте чековую книжку для близкого человека. Придумайте желания, оформите карточки и распечатайте подарок или сохраните его в PDF.</p>
           <a className="primary-button landing-cta" href="#editor" onClick={onStart}>
-            Создать проект <ArrowRight size={19} aria-hidden="true" />
+            Новый проект <ArrowRight size={19} aria-hidden="true" />
           </a>
         </section>
         <section className="landing-slides" aria-label="Слайды о проекте">
@@ -514,9 +554,41 @@ function ProjectLanding({ onStart }: { onStart: () => void }) {
   );
 }
 
+function AppearanceEditor({ value, onChange, onReset, hasOverrides = false }: {
+  value: PageAppearance;
+  onChange: (patch: Partial<PageAppearance>) => void;
+  onReset?: () => void;
+  hasOverrides?: boolean;
+}) {
+  return (
+    <div className="appearance-editor">
+      <div className="date-grid">
+        {([
+          ["backgroundColor", "Фон", "#dff0ff"],
+          ["accentColor", "Акцент", "#cc483b"],
+          ["textColor", "Текст", "#253456"],
+        ] as const).map(([key, label, fallback]) => (
+          <label className="field" key={key}>{label}
+            <input type="color" value={value[key] ?? fallback}
+              onChange={(event) => onChange({ [key]: event.target.value })} />
+          </label>
+        ))}
+      </div>
+      <ImagePicker maxKb={500} label={onReset ? "Свой фон для карточки" : "Свой фон для всех страниц"}
+        image={value.backgroundImage} onChange={(image) => onChange({ backgroundImage: image ?? "" })} />
+      {value.backgroundImage && <label className="field">Прозрачность фонового изображения · {100 - (value.backgroundOpacity ?? 28)}%
+        <input type="range" min={0} max={100} value={100 - (value.backgroundOpacity ?? 28)}
+          onChange={(event) => onChange({ backgroundOpacity: 100 - Number(event.target.value) })} />
+      </label>}
+      {onReset && hasOverrides && <button type="button" className="text-button" onClick={onReset}>Вернуть оформление проекта</button>}
+    </div>
+  );
+}
+
 export default function Home() {
   const [book, setBook] = useState<Book>(INITIAL);
   const [step, setStep] = useState(0);
+  const editorScroll = useRef<HTMLDivElement>(null);
   const [editorOpen, setEditorOpen] = useState(false);
 
   useEffect(() => {
@@ -529,6 +601,21 @@ export default function Home() {
   const [showMenu, setShowMenu] = useState(false);
   const [selectedPreview, setSelectedPreview] = useState(0);
   const [validation, setValidation] = useState("");
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const printDialog = useRef<HTMLDialogElement>(null);
+
+  function deleteProject() {
+    const freshBook = structuredClone(INITIAL);
+    freshBook.title = "";
+    localStorage.removeItem(STORAGE_KEY);
+    setBook(freshBook);
+    setStep(0);
+    setSelectedPreview(0);
+    setValidation("");
+    setShowMenu(false);
+    deleteDialog.current?.close();
+    editorScroll.current?.scrollTo(0, 0);
+  }
 
   useEffect(() => {
     try {
@@ -559,7 +646,19 @@ export default function Home() {
   const ready = completed.length === finalStep - 1;
   const isWishStep = currentStep >= 3 && currentStep < finalStep;
   const wishIndex = currentStep - 3;
-  const wishAccent = book.accentColor ?? (PALETTES[(book.wishes[wishIndex] ?? makeWish(wishIndex)).palette] ?? PALETTES[0]).accent;
+  const appearanceKey = currentStep === 1 ? "cover" : currentStep === 2 ? "rules" : `wish-${wishIndex}`;
+  const currentAppearance = { ...book, ...book.pageAppearance?.[appearanceKey] };
+  const appearanceDefaults: Required<PageAppearance> = {
+    backgroundColor: PALETTES[book.coverPalette]?.bg ?? "#dff0ff",
+    accentColor: PALETTES[book.coverPalette]?.accent ?? "#cc483b",
+    textColor: "#253456",
+    backgroundImage: "",
+    backgroundOpacity: 28,
+  };
+  const hasAppearanceOverrides = (Object.keys(appearanceDefaults) as (keyof PageAppearance)[])
+    .some((key) => (currentAppearance[key] ?? appearanceDefaults[key]) !==
+      (book[key] ?? appearanceDefaults[key]));
+  const wishAccent = currentAppearance.accentColor ?? PALETTES[book.coverPalette]?.accent ?? PALETTES[0].accent;
   const progress = Math.round((currentStep / finalStep) * 100);
   const previewItems = useMemo(() => ["cover", "rules", ...Array.from({ length: book.count }, () => "wish")] as ("cover" | "rules" | "wish")[], [book.count]);
 
@@ -604,7 +703,7 @@ export default function Home() {
     if (currentStep === finalStep - 1) setSelectedPreview(0);
     setValidation("");
     setStep(Math.min(finalStep, currentStep + 1));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    editorScroll.current?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function goTo(next: number) {
@@ -617,7 +716,7 @@ export default function Home() {
     setValidation("");
     setStep(Math.min(finalStep, Math.max(0, next)));
     setShowMenu(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    editorScroll.current?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function printBook() {
@@ -626,13 +725,13 @@ export default function Home() {
 
   const printFormat = getPrintFormat(book.printFormat);
   const paperSize = `${printFormat.width}mm ${printFormat.height}mm`;
-  const sectionTitle = currentStep === 0 ? "Создать проект" : currentStep === 1 ? "Обложка" : currentStep === 2 ? "Правила" : isWishStep ? `Желание ${wishIndex + 1}` : "Готово к печати";
+  const sectionTitle = currentStep === 0 ? "Новый проект" : currentStep === 1 ? "Обложка" : currentStep === 2 ? "Правила" : isWishStep ? `Желание ${wishIndex + 1}` : "Готово к печати";
 
   if (!editorOpen) {
     return <ProjectLanding onStart={() => {
       setStep(0);
       setEditorOpen(true);
-      window.scrollTo(0, 0);
+      editorScroll.current?.scrollTo(0, 0);
     }} />;
   }
 
@@ -640,19 +739,19 @@ export default function Home() {
     <>
       <div className="app-shell ym-hide-content">
         <header className="topbar">
-          <div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span><span>Мастер желаний</span></div>
-          <div className="topbar-right"><span className="autosave"><span /> Черновик сохраняется автоматически</span><span className="topbar-divider" /><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
+          <div className="editor-brand"><a className="home-back" href="#" aria-label="Вернуться на главную" onClick={() => setShowMenu(false)}><ArrowLeft size={20} /></a><div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span><span>Мастер желаний</span></div></div>
+          <div className="topbar-right"><span className="autosave"><span /> Автосохранение</span><span className="topbar-divider" /><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
           <button className="mobile-menu-button" type="button" onClick={() => setShowMenu(!showMenu)} aria-label="Открыть этапы"><Menu size={21} /></button>
         </header>
 
+        {showMenu && <button className="sidebar-overlay" type="button" aria-label="Закрыть меню" onClick={() => setShowMenu(false)} />}
         <div className="workspace">
           <div className="sidebar-column">
           <aside className={`sidebar ${showMenu ? "sidebar--open" : ""}`}>
-            <div className="sidebar-heading"><span>Ваш проект</span><button className="sidebar-close" type="button" onClick={() => setShowMenu(false)} aria-label="Закрыть"><X size={18} /></button></div>
-            <div className="sidebar-project">{book.title || "Без названия"}<small>{book.count} {book.count === 1 ? "желание" : book.count >= 2 && book.count <= 4 ? "желания" : "желаний"}</small></div>
+            <div className="sidebar-heading"><button className="sidebar-close" type="button" onClick={() => setShowMenu(false)} aria-label="Закрыть"><X size={18} /></button></div>
             <nav className="step-list" aria-label="Этапы создания">
               {[
-                { number: 0, label: "Создать проект", Icon: Plus },
+                { number: 0, label: "Новый проект", Icon: Plus },
                 { number: 1, label: "Обложка", Icon: BookOpen },
                 { number: 2, label: "Правила", Icon: Sparkles },
               ].filter(({ number }) => number === 0 || completed.includes(number)).map(({ number, label, Icon }) => (
@@ -660,11 +759,10 @@ export default function Home() {
                   <span className="step-icon"><Icon size={17} /></span><span>{label}</span>{currentStep > number && <Check className="step-check" size={15} />}
                 </button>
               ))}
-              {completed.some((page) => page >= 3) && <div className="step-group-heading">ЖЕЛАНИЯ</div>}
               <div className="wish-step-list">
                 {Array.from({ length: book.count }, (_, index) => completed.includes(index + 3) && (
                   <button key={index} type="button" onClick={() => goTo(3 + index)} className={`step-link wish-step-link ${currentStep === 3 + index ? "is-current" : ""}`} aria-current={currentStep === 3 + index ? "step" : undefined}>
-                    <span className="step-index">{String(index + 1).padStart(2, "0")}</span><span className="step-name">{book.wishes[index]?.text?.trim() || `Желание ${index + 1}`}</span>{currentStep > 3 + index && <Check className="step-check" size={15} />}
+                    <span className="step-icon step-number">{index + 1}</span><span className="step-name">{book.wishes[index]?.text?.trim() || `Желание ${index + 1}`}</span>{currentStep > 3 + index && <Check className="step-check" size={15} />}
                   </button>
                 ))}
               </div>
@@ -672,10 +770,14 @@ export default function Home() {
                 <span className="step-icon"><Printer size={17} /></span><span>Предпросмотр и печать</span>
               </button>}
             </nav>
+            <button type="button" className="delete-project-button"
+              onClick={() => deleteDialog.current?.showModal()}>
+              <Trash2 size={17} aria-hidden="true" /> Удалить проект
+            </button>
           </aside>
           </div>
 
-          <div className="editor-column">
+          <div ref={editorScroll} className="editor-column">
           <main className="main-area">
             <div className="page-intro">
               <div><div className="eyebrow">СТУДИЯ ПЕЧАТНЫХ ПОДАРКОВ</div><h1>{sectionTitle}</h1><p>{currentStep === 0 ? "Укажите параметры проекта и оформление всей книжки." : currentStep === 1 ? "Настройте первую карточку — она задаст настроение всей книжке." : currentStep === 2 ? "Напишите правила, которые будут напечатаны на отдельной карточке." : isWishStep ? "Напишите желание и выберите оформление чека." : "Проверьте все карточки и отправьте книжку на печать."}</p></div>
@@ -696,29 +798,28 @@ export default function Home() {
                     <div className="date-grid">
                       <label className="field">Шаблон
                         <select value={book.template ?? "classic"} onChange={(event) => update("template", event.target.value as Template)}>
-                          <option value="classic">Праздничный</option><option value="frame">В рамке</option><option value="minimal">Минимализм</option><option value="ticket">Билет</option><option value="ribbon">Подарочная лента</option>
+                          <option value="classic">Праздничный</option><option value="frame">В рамке</option><option value="minimal">Минимализм</option><option value="ticket">Билет</option><option value="ribbon">Подарочная лента</option><option value="newyear">Новый год</option><option value="birthday">День рождения</option>
                         </select>
                       </label>
                       <label className="field">Фоновый рисунок
-                        <select value={book.pattern ?? "confetti"} onChange={(event) => update("pattern", event.target.value as Pattern)}>
-                          <option value="confetti">Конфетти</option><option value="dots">Горошек</option><option value="waves">Волны</option><option value="plain">Без рисунка</option>
+                        <select value={book.pattern ?? "plain"} onChange={(event) => update("pattern", event.target.value as Pattern)}>
+                          <option value="plain">Без рисунка</option><option value="confetti">Конфетти</option><option value="dots">Горошек</option><option value="waves">Волны</option><option value="snowflakes">Снежинки</option><option value="color-dots">Разноцветные точки</option><option value="stars">Звёзды</option><option value="hearts">Сердечки</option>
                         </select>
                       </label>
+                      {(book.pattern ?? "plain") !== "plain" && (
+                        <div className="field">
+                          <label>Плотность · {book.patternDensity ?? 36}
+                            <input type="range" min={8} max={100} value={book.patternDensity ?? 36}
+                              onChange={(event) => update("patternDensity", Number(event.target.value))} />
+                          </label>
+                          <button type="button" className="secondary-button"
+                            onClick={() => update("patternSeed", Math.floor(Math.random() * 4294967296))}>
+                            Перемешать позиции
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <div className="date-grid">
-                      {([
-                        ["backgroundColor", "Фон", "#dff0ff"],
-                        ["accentColor", "Акцент", "#cc483b"],
-                        ["textColor", "Текст", "#253456"],
-                      ] as const).map(([key, label, fallback]) => (
-                        <label className="field" key={key}>{label}
-                          <input type="color" value={book[key] ?? fallback} onChange={(event) => update(key, event.target.value)} />
-                          {book[key] && <button type="button" className="text-button" onClick={() => update(key, undefined)}>Сбросить</button>}
-                        </label>
-                      ))}
-                    </div>
-                    <ImagePicker maxKb={500} label="Свой фон для всех страниц" image={book.backgroundImage}
-                      onChange={(value) => update("backgroundImage", value)} />
+                    <AppearanceEditor value={book} onChange={(patch) => setBook((previous) => ({ ...previous, ...patch }))} />
                     <label className="field">Формат бумаги
                       <select value={book.printFormat && Object.hasOwn(PRINT_FORMATS, book.printFormat) ? book.printFormat : "10x15"}
                         onChange={(event) => update("printFormat", event.target.value as PrintFormat)}>
@@ -781,18 +882,32 @@ export default function Home() {
                     <h2>Книжка готова!</h2>
                     <p className="panel-help">Обложка, правила и {book.count} {book.count === 1 ? "чек" : book.count < 5 ? "чека" : "чеков"} собраны в один набор.</p>
                     <div className="summary-grid"><div><strong>{book.count + 2}</strong><span>страниц всего</span></div><div><strong>{printFormat.label}</strong><span>формат бумаги</span></div></div>
-                    <button type="button" className="print-button" onClick={printBook}><Printer size={20} /> Печатать книжку</button>
-                    <div className="print-hint"><Download size={18} /><p>В окне печати можно выбрать «Сохранить как PDF». Выберите бумагу {printFormat.label}, масштаб 100% и печать без полей, если её поддерживает принтер.</p></div>
-                    <button className="text-button" type="button" onClick={() => goTo(0)}><ArrowLeft size={17} /> Изменить проект</button>
+                    <button type="button" className="print-button" aria-haspopup="dialog"
+                      onClick={() => printDialog.current?.showModal()}>
+                      <Printer size={20} /> Заказать печать
+                    </button>
                   </div>
                 )}
 
+                {currentStep > 0 && currentStep < finalStep && (
+                  <div className="editor-inner">
+                    <AppearanceEditor value={currentAppearance} hasOverrides={hasAppearanceOverrides} onChange={(patch) => setBook((previous) => ({
+                      ...previous,
+                      pageAppearance: { ...previous.pageAppearance,
+                        [appearanceKey]: { ...previous.pageAppearance?.[appearanceKey], ...patch } },
+                    }))} onReset={() => setBook((previous) => {
+                      const pageAppearance = { ...previous.pageAppearance };
+                      delete pageAppearance[appearanceKey];
+                      return { ...previous, pageAppearance };
+                    })} />
+                  </div>
+                )}
                 {validation && <p className="validation editor-validation" role="alert">{validation}</p>}
-                {currentStep !== finalStep && <div className="editor-actions"><button className="secondary-button" type="button" onClick={() => goTo(currentStep - 1)} disabled={currentStep === 0}><ArrowLeft size={18} /> Назад</button><button className="primary-button" type="button" onClick={moveNext}>{currentStep === 0 ? "Создать проект" : currentStep === finalStep - 1 ? "Предпросмотр" : "Далее"}<ArrowRight size={18} /></button></div>}
+                {currentStep !== finalStep && <div className="editor-actions"><button className="secondary-button" type="button" onClick={() => goTo(currentStep - 1)} disabled={currentStep === 0}><ArrowLeft size={18} /> Назад</button><button className="primary-button" type="button" onClick={moveNext}>{currentStep === 0 ? "Новый проект" : currentStep === finalStep - 1 ? "Предпросмотр" : "Далее"}<ArrowRight size={18} /></button></div>}
               </section>
 
               <section className="preview-panel">
-                <div className="preview-heading"><div><span className="preview-dot" /> ЖИВОЙ ПРЕДПРОСМОТР</div><span>{printFormat.label}</span></div>
+                <div className="preview-heading"><div><span className="preview-dot" /> Предпросмотр</div><span>{printFormat.label}</span></div>
                 {currentStep === finalStep ? (
                   <><div className="preview-carousel"><BookCard book={book} kind={previewItems[selectedPreview] ?? "cover"} wishIndex={Math.max(0, selectedPreview - 2)} /></div><div className="preview-selector"><span>Карточка {selectedPreview + 1} из {previewItems.length}</span><div><button type="button" onClick={() => setSelectedPreview(Math.max(0, selectedPreview - 1))} disabled={selectedPreview === 0} aria-label="Предыдущая карточка"><ArrowLeft size={17} /></button><button type="button" onClick={() => setSelectedPreview(Math.min(previewItems.length - 1, selectedPreview + 1))} disabled={selectedPreview === previewItems.length - 1} aria-label="Следующая карточка"><ArrowRight size={17} /></button></div></div><div className="page-strip">{previewItems.map((kind, index) => <button type="button" key={index} className={selectedPreview === index ? "is-active" : ""} onClick={() => setSelectedPreview(index)} title={index === 0 ? "Обложка" : index === 1 ? "Правила" : `Желание ${index - 1}`}>{index === 0 ? <BookOpen size={16} /> : index === 1 ? <Sparkles size={16} /> : index - 1}</button>)}</div></>
                 ) : (
@@ -800,12 +915,33 @@ export default function Home() {
                 )}
               </section>
             </div>
-            {currentStep === finalStep && <div className="all-pages"><h2>Все страницы <span>{previewItems.length}</span></h2><div className="all-pages-grid">{previewItems.map((kind, index) => <button type="button" className="page-thumb" key={index} onClick={() => { setSelectedPreview(index); window.scrollTo({ top: 0, behavior: "smooth" }); }}><BookCard book={book} kind={kind} wishIndex={Math.max(0, index - 2)} /><span>{index === 0 ? "Обложка" : index === 1 ? "Правила" : `Желание ${index - 1}`}</span><ChevronRight size={15} /></button>)}</div></div>}
           </main>
           <SiteFooter />
           </div>
         </div>
       </div>
+
+      <dialog ref={printDialog} className="print-order-dialog"
+        aria-labelledby="print-order-title">
+        <div className="icon-field-heading">
+          <h2 id="print-order-title">Печать книжки</h2>
+          <button type="button" className="text-button" aria-label="Закрыть"
+            onClick={() => printDialog.current?.close()}><X size={20} /></button>
+        </div>
+                    <button type="button" className="print-button" onClick={printBook}><Printer size={20} /> Печатать книжку</button>
+                    <div className="print-hint"><Download size={18} /><p>В окне печати можно выбрать «Сохранить как PDF». Выберите бумагу {printFormat.label}, масштаб 100% и печать без полей, если её поддерживает принтер.</p></div>
+      </dialog>
+
+      <dialog ref={deleteDialog} className="delete-project-dialog"
+        aria-labelledby="delete-project-title" aria-describedby="delete-project-description">
+        <h2 id="delete-project-title">Удалить проект?</h2>
+        <p id="delete-project-description">Все настройки и карточки текущего проекта будут удалены. Восстановить их будет невозможно.</p>
+        <div className="delete-project-actions">
+          <button type="button" className="secondary-button" autoFocus
+            onClick={() => deleteDialog.current?.close()}>Отмена</button>
+          <button type="button" className="primary-button" onClick={deleteProject}>Удалить проект</button>
+        </div>
+      </dialog>
 
       <style>{`@page { size: ${paperSize}; margin: 0; }
         @media print { :root { --paper-width: ${printFormat.width}mm; --paper-height: ${printFormat.height}mm; } }`}</style>
