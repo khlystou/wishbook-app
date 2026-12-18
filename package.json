@@ -7,11 +7,10 @@
   },
   "scripts": {
     "dev": "npm run build && node scripts/dev-laravel.mjs",
-    "build": "next build --webpack && node scripts/build-laravel.mjs"
+    "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
     "lucide-react": "1.31.0",
-    "next": "16.3.4",
     "puppeteer-core": "^26.2.0",
     "react": "19.2.6",
     "react-dom": "19.2.6"
@@ -20,6 +19,8 @@
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "^7.2.0",
+    "laravel-vite-plugin": "^2.0.0"
   }
 }

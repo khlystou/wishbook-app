@@ -4,7 +4,7 @@ React-конструктор с Laravel API. Проекты сохраняютс
 
 ## Требования
 
-- PHP 8.3+ с расширениями PDO MySQL, SQLite (для локальных тестов), mbstring, openssl и curl.
+- PHP 8.5 с расширениями PDO MySQL, SQLite (для локальных тестов), mbstring, openssl и curl.
 - Composer.
 - Node.js 22.13+.
 - MySQL для production.
@@ -12,39 +12,20 @@ React-конструктор с Laravel API. Проекты сохраняютс
 
 ## Установка
 
+Laravel находится в корне. Страницы приложения описаны в routes/web.php, API — в routes/api.php. Интерфейс React находится в resources/ui. Vite собирает его в public/build.
+
 ```bash
-npm ci
-cd backend
 composer install
 cp .env.example .env
 php artisan key:generate
-```
-
-Заполните DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD в backend/.env. Создайте базу перед миграцией.
-
-```bash
-php artisan migrate
-cd ..
+npm ci
 npm run build
 ```
-
-Backend раздаёт frontend из backend/public. Старый статический HTTP-сервер на порту 3000 больше не поддерживает сохранение и оплату.
-
-## Локальный запуск
-
-```bash
-npm run dev
-```
-
-Откройте http://127.0.0.1:8000. Скрипт запускает второй PHP-процесс на порту 8001 для PDF. При необходимости задайте PHP_BINARY полным путём к php.exe. При текущем запуске используется локальный Laravel Herd.
-
-В этой рабочей копии локально используется SQLite, поскольку MySQL не установлен. Это значение только в backend/.env. Шаблон backend/.env.example настроен на MySQL. Для отдельной локальной SQLite-базы задайте DB_CONNECTION=sqlite, DB_DATABASE абсолютным путём к созданному пустому файлу и выполните миграции.
-
-Для PDF заполните CHROME_PATH полным путём к Chrome/Chromium, NODE_PATH путём к Node.js, PDF_RENDER_ORIGIN=http://127.0.0.1:8001.
+Настройте подключение к БД в .env, выполните php artisan migrate. Для локальной SQLite создайте database/database.sqlite и задайте его абсолютный путь в DB_DATABASE. Команда npm run dev собирает интерфейс и запускает Laravel на 8000 и отдельный процесс для генерации PDF на 8001. Укажите CHROME_PATH и NODE_PATH, доступные процессу PHP.
 
 ## E-POS
 
-В backend/.env заполните:
+В .env заполните:
 
 ```dotenv
 EXPRESSPAY_SANDBOX=true
@@ -64,28 +45,25 @@ EXPRESSPAY_SECRET=
 
 ## Laravel Forge
 
-Тип сайта PHP/Laravel. Web Directory — /backend/public. APP_URL — HTTPS-адрес сайта. APP_DEBUG=false. Создайте MySQL базу и заполните DB_*.
-
-Пример команд внутри каталога релиза:
+Используйте тип Laravel, PHP 8.5, Node 22.13+ и Web Directory /public. Nginx должен передавать запросы в /index.php. Shared paths — .env и storage. При обновлении прежней установки сохраните прежний APP_KEY, подключение MySQL и содержимое прежнего backend/storage в общем storage. Укажите APP_URL и PDF_RENDER_ORIGIN с HTTPS-доменом сайта, APP_DEBUG=false, пути к Node и Chrome. В Forge → Deployments → Deploy Script вставьте содержимое scripts/forge-deploy.sh. Макросы выполняются в редакторе Forge. Скрипт для сборки из корня:
 
 ```bash
-npm ci
+set -e
+$CREATE_RELEASE()
+cd "$FORGE_RELEASE_DIRECTORY"
+$FORGE_COMPOSER install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+npm ci --include=dev
 npm run build
-cd backend
-composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
-php artisan migrate --force
-php artisan optimize
+$FORGE_PHP artisan migrate --force
+$FORGE_PHP artisan optimize
+$ACTIVATE_RELEASE()
+$RESTART_QUEUES()
 ```
-
-Сохраните backend/.env, backend/storage и APP_KEY между релизами. Подключите их как shared paths при деплое без простоя. Каталог backend/storage должен быть доступен PHP для записи.
-
-Установите Chrome/Chromium и задайте CHROME_PATH. NODE_PATH должен указывать на доступный PHP-процессу Node.js. PDF_RENDER_ORIGIN задайте адресом сайта, доступным серверу по HTTP(S). В production PHP-FPM обслуживает параллельные запросы, второй сервер на порту 8001 не требуется.
 
 ## Проверки
 
 ```bash
 npm run build
-cd backend
 php artisan test
 ```
 

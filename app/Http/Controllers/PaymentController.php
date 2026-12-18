@@ -82,7 +82,7 @@ class PaymentController extends Controller
         $query = parse_url($url, PHP_URL_QUERY);
         $target = rtrim(config('pdf.render_origin'), '/').'/?render_invoice='.$invoice->id.'&'.$query;
         $path = storage_path('app/private/'.Str::uuid().'.pdf');
-        $process = new Process([config('pdf.node_path'), base_path('../scripts/export-pdf.mjs')], base_path('..'));
+        $process = new Process([config('pdf.node_path'), base_path('scripts/export-pdf.mjs')], base_path());
         $process->setTimeout(60);
         $process->setInput(json_encode(['url' => $target, 'path' => $path, 'executablePath' => config('pdf.chrome_path')]));
         try {

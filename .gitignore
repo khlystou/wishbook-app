@@ -47,17 +47,12 @@ yarn-error.log*
 # OS metadata
 .DS_Store
 
-/backend/public/_next/
-/backend/public/index.html
-/backend/public/404*
-/backend/public/_not-found*
-/backend/public/*.webp
-/backend/public/*.png
-/backend/public/*.txt
-/backend/public/*.svg
-/backend/database/*.sqlite*
-
-!/backend/.env.example
-/backend/storage/app/pdf-*
-/backend/storage/app/private/*.pdf
-/backend/storage/app/tmp/
+/backend/
+!/.env.example
+/vendor/
+/database/*.sqlite*
+/public/build/
+/public/hot
+/storage/*.key
+.phpunit.result.cache
+/auth.json

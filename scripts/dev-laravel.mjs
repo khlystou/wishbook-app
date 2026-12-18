@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-const backend = path.resolve("backend");
+const backend = path.resolve(".");
 const herd = path.join(homedir(), ".config/herd/bin/php85/php.exe");
 const php = process.env.PHP_BINARY || (process.platform === "win32" && existsSync(herd) ? herd : "php");
 const temporary = path.join(backend, "storage/app/tmp");
