@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invoice;
+use App\Models\PromoCode;
+use Illuminate\Http\Request;
 use App\Models\Project;
 use App\Services\ExpressPay;
 use App\Services\InvoiceAccountNumber;
@@ -14,6 +16,30 @@ use Symfony\Component\Process\Process;
 
 class PaymentController extends Controller
 {
+    public function applyPromo(Project $project, Request $request, ExpressPay $provider)
+    {
+        $code = mb_strtoupper(trim($request->validate(['code' => 'required|string|max:64'])['code']));
+        return DB::transaction(function () use ($project, $provider, $code) {
+            $project = Project::lockForUpdate()->findOrFail($project->id);
+            $promo = PromoCode::where('code', $code)->lockForUpdate()->first();
+            abort_unless($promo, 422, 'Промокод не найден.');
+            $invoice = Invoice::where('project_id', $project->id)->where('revision', $project->revision)
+                ->whereNotIn('status', ['expired','cancelled'])->latest()->lockForUpdate()->first();
+            $promo->checkAvailable($invoice);
+            if ($invoice) {
+                abort_unless($invoice->status === 'pending' && $invoice->provider_id && $invoice->expires_at->isFuture(),
+                    409, 'Проверьте статус выставленного счёта.');
+                abort_unless($provider->status($invoice) === 1, 409, 'Статус счёта изменился. Проверьте оплату.');
+                if ($invoice->promo_code_id != $promo->id) {
+                    $provider->updateAmount($invoice, $promo->amount());
+                    $invoice->update(['promo_code_id' => $promo->id, 'amount_minor' => $promo->amount()]);
+                }
+            }
+            $project->update(['promo_code_id' => $promo->id]);
+            return response()->json(['code' => $promo->code, 'amount_minor' => $promo->amount()]);
+        });
+    }
+
     public function store(Project $project, ExpressPay $provider)
     {
         abort_unless(config('expresspay.token') && config('expresspay.secret'), 503, 'Оплата ещё не настроена.');
@@ -29,10 +55,13 @@ class PaymentController extends Controller
             if ($previous && ($previous->status === 'paid' || $previous->expires_at->isFuture())) {
                 return $previous;
             }
+            $promo = $project->promo_code_id ? PromoCode::lockForUpdate()->findOrFail($project->promo_code_id) : null;
+            $promo?->checkAvailable();
             $account = app(InvoiceAccountNumber::class)->reserve();
             return Invoice::create($account + [
                 'id' => (string) Str::uuid(), 'project_id' => $project->id,
                 'revision' => $project->revision,
+                'promo_code_id' => $promo?->id, 'amount_minor' => $promo?->amount() ?? config('expresspay.price_minor'),
                 'snapshot' => $project->book, 'expires_at' => now()->addDay(),
             ]);
         });
@@ -50,24 +79,14 @@ class PaymentController extends Controller
     public function show(Project $project, Invoice $invoice, ExpressPay $provider)
     {
         abort_unless($invoice->project_id === $project->id, 404);
-        if (!$invoice->provider_id) {
-            $providerId = $provider->find($invoice);
-            if ($providerId) $invoice->update(['provider_id' => $providerId, 'status' => 'pending']);
-        }
-        if ($invoice->provider_id && $invoice->status !== 'paid') {
-            $status = $provider->status($invoice);
-            $invoice->update(['status' => match ($status) {
-                3, 6 => 'paid', 2 => 'expired', 5 => 'cancelled',
-                4 => 'partial', 7, 8 => 'refunded', 1 => 'pending', default => 'unknown',
-            }]);
-        }
+        $provider->refreshStatus($invoice);
         return $this->present($invoice, $provider);
     }
 
     private function present(Invoice $invoice, ExpressPay $provider)
     {
         return response()->json([
-            'id' => $invoice->id, 'status' => $invoice->status, 'amount' => '6.90', 'currency' => 'BYN',
+            'id' => $invoice->id, 'status' => $invoice->status, 'amount' => number_format($invoice->amount_minor / 100, 2, '.', ''), 'currency' => 'BYN',
             'personal_account' => '45771-1-'.$invoice->account_no,
             'qr' => $invoice->status === 'pending' ? $provider->qr($invoice) : null,
             'download' => $invoice->status === 'paid'

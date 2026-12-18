@@ -21,9 +21,10 @@ class ExpressPay
             : 'https://api.express-pay.by/v1/';
         $client = Http::connectTimeout(5)->timeout(20)->acceptJson();
         // Do not retry POST: a timeout may mean the provider already created the invoice.
-        $response = $method === 'POST'
-            ? $client->asForm()->post($base.$path.'?token='.urlencode($token), $params)
+        $response = $method !== 'GET'
+            ? $client->asForm()->send($method, $base.$path.'?token='.urlencode($token), ['form_params' => $params])
             : $client->get($base.$path . '?token=' . urlencode($token), $params);
+        if ($method === 'PUT' && $response->successful() && trim($response->body()) === '') return [];
         if (!$response->successful() || !is_array($response->json()) || $response->json('Error')) {
             throw new RuntimeException('Платёжный сервис временно недоступен.');
         }
@@ -34,7 +35,7 @@ class ExpressPay
     {
         $params = [
             'AccountNo' => $invoice->account_no,
-            'Amount' => '6,90',
+            'Amount' => number_format($invoice->amount_minor / 100, 2, ',', ''),
             'Currency' => '933',
             'LifeTime' => '86400',
             'Info' => 'Книжка желаний',
@@ -54,6 +55,16 @@ class ExpressPay
         return (string) $result['InvoiceNo'];
     }
 
+    public function updateAmount(Invoice $invoice, int $minor): void
+    {
+        $params = ['InvoiceId' => $invoice->provider_id, 'Amount' => number_format($minor / 100, 2, ',', ''),
+            'Currency' => '933', 'Expiration' => $invoice->expires_at->timezone('Europe/Minsk')->format('YmdHi'),
+            'Info' => 'Книжка желаний', 'IsNameEditable' => '0', 'IsAddressEditable' => '0', 'IsAmountEditable' => '0'];
+        $this->request('PUT', 'invoices', $params, ['Token','InvoiceId','Amount','Currency','Expiration','Info',
+            'Surname','FirstName','Patronymic','City','Street','House','Building','Apartment','IsNameEditable',
+            'IsAddressEditable','IsAmountEditable','EmailNotification']);
+    }
+
     public function find(Invoice $invoice): ?string
     {
         $result = $this->request('GET', 'invoices', [
@@ -64,7 +75,7 @@ class ExpressPay
         foreach ($result['Items'] ?? [] as $item) {
             if (($item['AccountNo'] ?? '') === $invoice->account_no &&
                 (int) ($item['Currency'] ?? 0) === 933 &&
-                (int) round((float) ($item['Amount'] ?? 0) * 100) === 690) {
+                (int) round((float) ($item['Amount'] ?? 0) * 100) === (int) $invoice->amount_minor) {
                 return (string) $item['InvoiceNo'];
             }
         }
@@ -76,6 +87,24 @@ class ExpressPay
         $result = $this->request('GET', 'invoices/'.$invoice->provider_id.'/status',
             ['InvoiceNo' => $invoice->provider_id], ['Token', 'InvoiceNo']);
         return (int) ($result['Status'] ?? 0);
+    }
+
+    public function refreshStatus(Invoice $invoice): void
+    {
+        if (!$invoice->provider_id) {
+            $providerId = $this->find($invoice);
+            if ($providerId) $invoice->update(['provider_id' => $providerId, 'status' => 'pending']);
+        }
+        if ($invoice->provider_id && $invoice->status !== 'paid') {
+            $status = $this->status($invoice);
+            $changes = ['status' => match ($status) {
+                3, 6 => 'paid', 2 => 'expired', 5 => 'cancelled',
+                4 => 'partial', 7, 8 => 'refunded', 1 => 'pending', default => 'unknown',
+            }];
+            if ($changes['status'] === 'paid' && $invoice->promo_code_id) $changes['promo_redeemed_at'] = now();
+            Invoice::whereKey($invoice->id)->where('status', '!=', 'paid')->update($changes);
+            $invoice->refresh();
+        }
     }
 
     public function qr(Invoice $invoice): string

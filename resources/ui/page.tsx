@@ -600,7 +600,12 @@ export default function Home() {
   const [showMenu, setShowMenu] = useState(false);
   const [selectedPreview, setSelectedPreview] = useState(0);
   const [validation, setValidation] = useState("");
-  const [invoice, setInvoice] = useState<{ id: string; status: string; personal_account?: string; qr?: string; download?: string } | null>(null);
+  const [invoice, setInvoice] = useState<{ id: string; status: string; amount: string; personal_account?: string; qr?: string; download?: string } | null>(null);
+  const [promo, setPromo] = useState<{ code: string; amount_minor: number } | null>(null);
+  const promoDialog = useRef<HTMLDialogElement>(null);
+  const [promoCode, setPromoCode] = useState("");
+  const [promoError, setPromoError] = useState("");
+  const [promoBusy, setPromoBusy] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentBusy, setPaymentBusy] = useState(false);
@@ -612,6 +617,23 @@ export default function Home() {
   }, [copiedAccount]);
   useEffect(() => { setCopiedAccount(false); }, [invoice?.id]);
   const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [bookmarkHint, setBookmarkHint] = useState("");
+
+  async function helpBookmark() {
+    const agent = navigator.userAgent;
+    const ios = /iPad|iPhone|iPod/.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios && navigator.share) {
+      try {
+        await navigator.share({ title: book.title, url: window.location.href });
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
+    setBookmarkHint(ios ? "В меню браузера выберите «Поделиться», затем «Добавить закладку»."
+      : /Android/i.test(agent) ? "Откройте меню браузера и выберите «Добавить в закладки» или значок звезды."
+      : "Чтобы сохранить страницу проекта, нажмите " + (/Mac/i.test(agent) ? "⌘ + D" : "Ctrl + D") + ".");
+  }
   const printDialog = useRef<HTMLDialogElement>(null);
   const startedNewProject = useRef(false);
   const revision = useRef(1);
@@ -663,7 +685,7 @@ export default function Home() {
         revision.current = data.revision;
         const normalized = { ...INITIAL, ...data.book };
         savedPayload.current = JSON.stringify({ book: normalized, step: data.step });
-        setBook(normalized); setStep(data.step); setProjectId(data.id);
+        setPromo(data.promo ?? null); setBook(normalized); setStep(data.step); setProjectId(data.id);
         setSaveStatus("Сохранено");
       } catch (error) {
         if (active) setValidation((error as Error).message);
@@ -707,7 +729,7 @@ export default function Home() {
       const data = await api("/api/projects", { method: "POST", body: JSON.stringify({ book: INITIAL, step: 0 }) });
       revision.current = data.revision ?? 1;
       savedPayload.current = JSON.stringify({ book: INITIAL, step: 0 });
-      setBook(structuredClone(INITIAL)); setStep(0); setInvoice(null);
+      setPromo(null); setBook(structuredClone(INITIAL)); setStep(0); setInvoice(null);
       setProjectId(data.id); setLoaded(true); setEditorOpen(true); setSaveStatus("Сохранено");
       if (window.location.pathname === "/projects/new") window.history.replaceState(null, "", "/projects/" + data.id);
       else window.history.pushState(null, "", "/projects/" + data.id);
@@ -1005,8 +1027,11 @@ export default function Home() {
                     <div className="summary-grid"><div><strong>{book.count + 2}</strong><span>страниц всего</span></div><div><strong>{printFormat.label}</strong><span>формат бумаги</span></div></div>
                     <button type="button" className="print-button" aria-haspopup="dialog"
                       onClick={checkout}>
-                      <Download size={20} /> <span>Скачать проект за 6,90 <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
+                      <Download size={20} /> <span>Скачать проект за {promo ? <><del>6,90</del> {(promo.amount_minor / 100).toFixed(2).replace(".", ",")}</> : "6,90"} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
                     </button>
+                    <button type="button" className="text-button promo-link" onClick={() => {
+                      setPromoCode(promo?.code ?? ""); setPromoError(""); promoDialog.current?.showModal();
+                    }}>{promo ? "Промокод: " + promo.code : "Есть промокод?"}</button>
                   </div>
                 )}
 
@@ -1056,10 +1081,36 @@ export default function Home() {
         </div>
       </div>
 
-      <dialog ref={printDialog} className="print-order-dialog"
+      <dialog ref={promoDialog} className="print-order-dialog promo-dialog" aria-labelledby="promo-title"
+        onCancel={event => { if (promoBusy) event.preventDefault(); }}>
+        <form onSubmit={async event => {
+          event.preventDefault();
+          if (promoBusy || !promoCode.trim()) return;
+          setPromoBusy(true); setPromoError("");
+          try {
+            await saveProject();
+            const quote = await api("/api/projects/" + projectId + "/promo", {
+              method: "POST", body: JSON.stringify({ code: promoCode.trim() }),
+            });
+            setPromo(quote); setInvoice(null); promoDialog.current?.close();
+          } catch (error) { setPromoError((error as Error).message); }
+          finally { setPromoBusy(false); }
+        }}>
+          <div className="icon-field-heading"><h2 id="promo-title">Промокод</h2>
+            <button type="button" className="text-button" aria-label="Закрыть" disabled={promoBusy}
+              onClick={() => promoDialog.current?.close()}><X size={20} /></button></div>
+          <label className="field">Введите промокод<input autoFocus maxLength={64} value={promoCode}
+            disabled={promoBusy} onChange={e => setPromoCode(e.target.value.toUpperCase())} /></label>
+          {promoError && <p className="validation" role="alert">{promoError}</p>}
+          <button className="primary-button" disabled={promoBusy || !promoCode.trim()} aria-busy={promoBusy}>
+            {promoBusy && <LoaderCircle className="payment-spinner" size={18} />}Применить</button>
+        </form>
+      </dialog>
+
+      <dialog ref={printDialog} onClose={() => setBookmarkHint("")} className={invoice?.status === "paid" ? "print-order-dialog download-dialog" : "print-order-dialog"}
         aria-labelledby="print-order-title">
         <div className="icon-field-heading">
-          <h2 id="print-order-title">Сканируй QR для оплаты</h2>
+          <h2 id="print-order-title">{invoice?.status === "paid" ? "Ваша книжка готова!" : "Сканируй QR для оплаты"}</h2>
           <button type="button" className="text-button" aria-label="Закрыть"
             onClick={() => printDialog.current?.close()}><X size={20} /></button>
         </div>
@@ -1087,17 +1138,26 @@ export default function Home() {
               }}>{copiedAccount ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}</button>
             </div>}
                   <p>Нажмите «Продолжить».</p></li>
-                <li><p>Проверьте сумму оплаты <strong>6,90 <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></strong> и подтвердите платёж.</p></li>
+                <li><p>Проверьте сумму оплаты <strong>{invoice.amount.replace(".", ",")} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></strong> и подтвердите платёж.</p></li>
               </ol>
               <p className="payment-manual-note">После оплаты нажмите «Проверить оплату», затем скачайте PDF.</p>
             </section>
 
           </div>
         </>}
+        {invoice?.status === "paid" && <div className="download-ticket">
+          <span className="download-ticket-art" aria-hidden="true"><Gift size={30} /></span>
+          <div><strong>{book.title}</strong><small>PDF для печати · {printFormat.label}</small></div>
+          <span className="download-ticket-stub" aria-hidden="true"><Star size={18} fill="currentColor" /></span>
+        </div>}
         <div className="payment-actions" aria-busy={paymentBusy}>
           <div className="payment-action-buttons">
             {invoice?.status === "paid" && invoice.download ?
-              <a className="primary-button" href={invoice.download}>Скачать PDF</a> :
+              <>
+                <a className="primary-button download-file" href={invoice.download}><Download size={18} aria-hidden="true" /> Скачать PDF</a>
+                <p className="download-bookmark-note">Добавьте эту страницу проекта в <button type="button" className="bookmark-link" onClick={helpBookmark}>избранное</button>, чтобы вернуться к книжке и снова скачать PDF.</p>
+                {bookmarkHint && <p className="download-bookmark-note" role="status">{bookmarkHint}</p>}
+              </> :
               invoice && ["cancelled", "expired"].includes(invoice.status) ?
                 <button type="button" className="primary-button" disabled={paymentBusy} onClick={checkout}>
                   {paymentBusy && <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />}Получить новый счёт
@@ -1106,6 +1166,7 @@ export default function Home() {
                   {paymentBusy && <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />}Проверить оплату
                 </button>}
           </div>
+          {invoice?.status !== "paid" && <>
           <div className="payment-messages">
             {paymentError && <p className="payment-message-error" role="alert">{paymentError}</p>}
             {paymentNotice && <p role="status">{paymentNotice}</p>}
@@ -1119,6 +1180,7 @@ export default function Home() {
           <span className="payment-provider-logo">
             <img src="https://express-pay.by/brandbook/logo.png" alt="Сервис «Экспресс Платежи»" width={100} />
           </span>
+          </>}
         </div>
       </dialog>
 

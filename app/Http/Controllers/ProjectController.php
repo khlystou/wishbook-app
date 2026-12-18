@@ -62,6 +62,8 @@ class ProjectController extends Controller
             $book['completed'] = $lastCompleted > 0 ? range(1, $lastCompleted) : [];
             $project->book = $book;
         }
+        $promo = $project->promo_code_id ? \App\Models\PromoCode::find($project->promo_code_id) : null;
+        $project->setAttribute('promo', $promo ? ['code' => $promo->code, 'amount_minor' => $promo->amount()] : null);
         return response()->json($project)->header('Cache-Control', 'no-store');
     }
 

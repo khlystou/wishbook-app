@@ -9,6 +9,7 @@ Route::middleware('throttle:wishbook-api')->group(function () {
     Route::get('projects/{project}', [ProjectController::class, 'show'])->whereUuid('project');
     Route::put('projects/{project}', [ProjectController::class, 'update'])->whereUuid('project');
     Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->whereUuid('project');
+    Route::post('projects/{project}/promo', [PaymentController::class, 'applyPromo'])->middleware('throttle:project-create');
     Route::post('projects/{project}/invoices', [PaymentController::class, 'store'])->whereUuid('project')->middleware('throttle:invoice-create');
     Route::get('projects/{project}/invoices/{invoice}', [PaymentController::class, 'show'])->whereUuid(['project','invoice']);
     Route::get('render/{invoice}', [PaymentController::class, 'render'])
