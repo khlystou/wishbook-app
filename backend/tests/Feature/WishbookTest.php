@@ -1,0 +1,111 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Invoice;
+use App\Models\Project;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class WishbookTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function payload(): array
+    {
+        return ['book' => ['title' => 'Тест', 'count' => 1, 'coverTitle' => 'Книжка',
+            'wishes' => [['text' => 'Кино']], 'rules' => ['Одно желание в день']], 'step' => 0];
+    }
+
+    public function test_project_roundtrip_conflict_and_deletion(): void
+    {
+        $created = $this->postJson('/api/projects', $this->payload())->assertCreated()->json();
+        $id = $created['id'];
+        $this->assertTrue(Str::isUuid($id));
+        $this->getJson('/api/projects/'.$id)->assertOk()->assertJsonPath('book.title', 'Тест');
+        $this->putJson('/api/projects/'.$id, $this->payload() + ['revision' => 1])->assertOk()->assertJsonPath('revision', 2);
+        $this->putJson('/api/projects/'.$id, $this->payload() + ['revision' => 1])->assertStatus(409);
+        $this->deleteJson('/api/projects/'.$id)->assertNoContent();
+        $this->getJson('/api/projects/'.$id)->assertNotFound();
+    }
+
+    public function test_sidebar_pages_survive_reload_and_recover_for_older_projects(): void
+    {
+        $payload = $this->payload();
+        $payload['step'] = 4;
+        $id = $this->postJson('/api/projects', $payload)->assertCreated()->json('id');
+        $url = '/api/projects/'.$id;
+        $this->getJson($url)->assertOk()->assertJsonPath('book.completed', [1, 2, 3]);
+        $payload['book']['completed'] = [1, 2, 3];
+        $payload['step'] = 1;
+        $this->putJson($url, $payload + ['revision' => 1])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('book.completed', [1, 2, 3]);
+    }
+
+    public function test_account_numbers_are_globally_unique(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-17 20:59:59', 'UTC'));
+        $allocator = app(\App\Services\InvoiceAccountNumber::class);
+        $first = \Illuminate\Support\Facades\DB::transaction(fn () => $allocator->reserve());
+        $second = \Illuminate\Support\Facades\DB::transaction(fn () => $allocator->reserve());
+        $this->assertMatchesRegularExpression('/^[A-Z0-9]{8}$/', $first['account_no']);
+        $this->assertNotSame($first['account_no'], $second['account_no']);
+        $this->assertSame('2026-12-17', $first['account_date']);
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-17 21:00:00', 'UTC'));
+        $nextDay = \Illuminate\Support\Facades\DB::transaction(fn () => $allocator->reserve());
+        $this->assertSame('2026-12-18', $nextDay['account_date']);
+        $allocator = new class($first['account_no']) extends \App\Services\InvoiceAccountNumber {
+            public function __construct(private string $collision) {}
+            protected function generate(): string
+            {
+                static $attempt = 0;
+                return $attempt++ === 0 ? $this->collision : 'ZX90AB12';
+            }
+        };
+        $reserved = \Illuminate\Support\Facades\DB::transaction(fn () => $allocator->reserve());
+        $this->assertSame('ZX90AB12', $reserved['account_no']);
+        $this->assertDatabaseCount('invoice_global_account_reservations', 4);
+    }
+
+    public function test_blank_project_title_is_preserved(): void
+    {
+        $payload = $this->payload();
+        $payload['book']['title'] = '';
+        $this->postJson('/api/projects', $payload)->assertCreated()->assertJsonPath('book.title', '');
+    }
+
+    public function test_payment_requires_configuration_and_cannot_download_unpaid_invoice(): void
+    {
+        config(['expresspay.token' => null, 'expresspay.secret' => null]);
+        $id = $this->postJson('/api/projects', $this->payload())->json('id');
+        $this->postJson('/api/projects/'.$id.'/invoices')->assertStatus(503);
+        $this->getJson('/api/downloads/'.Str::uuid())->assertNotFound();
+    }
+
+    public function test_epos_amount_qr_and_idempotency(): void
+    {
+        config(['expresspay.token' => 'test-token', 'expresspay.secret' => 'test-secret']);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/invoices?*' => Http::response(['InvoiceNo' => 123]),
+            '*/qrcode/getqrcode/*' => Http::response(['QrCodeBody' => base64_encode('test')]),
+            '*/invoices/123/status*' => Http::response(['Status' => 3]),
+        ]);
+        $id = $this->postJson('/api/projects', $this->payload())->json('id');
+        $invoice = $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()
+            ->assertJsonPath('amount', '6.90')->assertJsonPath('currency', 'BYN')->json();
+        $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()->assertJsonPath('id', $invoice['id']);
+        $this->assertDatabaseCount('invoices', 1);
+        $this->assertSame('45771-1-'.Invoice::findOrFail($invoice['id'])->account_no, $invoice['personal_account']);
+        Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '6,90' && ($request['IsAmountEditable'] ?? null) === '0');
+        Http::assertSent(fn ($request) => ($request['PaymentMethodId'] ?? null) === '2');
+        $this->getJson('/api/projects/'.$id.'/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('status', 'paid');
+        $paid = Invoice::findOrFail($invoice['id']);
+        $url = URL::temporarySignedRoute('invoice.render', now()->addMinute(), ['invoice' => $paid->id], false);
+        $this->getJson($url)->assertOk()->assertJsonPath('book.title', 'Тест');
+        $this->getJson('/api/render/'.$paid->id)->assertForbidden();
+    }
+}

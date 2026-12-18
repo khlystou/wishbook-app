@@ -1,5 +1,6 @@
 "use client";
 
+import PublicHeader from "./public-header";
 import SiteFooter from "./site-footer";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,12 +12,14 @@ import {
   CarFront,
   Check,
   Clapperboard,
+  Copy,
   Dice5,
   Download,
   Gamepad2,
   Gift,
   Heart,
   Menu,
+  LoaderCircle,
   Plus,
   Printer,
   ShoppingBag,
@@ -78,7 +81,6 @@ type Book = PageAppearance & {
   wishes: Wish[];
 };
 
-const STORAGE_KEY = "wishbook-studio-v1";
 const PALETTES = [
   { name: "Небесный", bg: "#dff0ff", accent: "#cc483b", soft: "#fff1cc" },
   { name: "Лимонный", bg: "#fff2ba", accent: "#277a8a", soft: "#fff9df" },
@@ -506,18 +508,13 @@ function ProjectLanding({ onStart }: { onStart: () => void }) {
   return (
     <>
     <main className="project-landing">
-      <header className="landing-header">
-        <div className="brand">
-          <span className="brand-mark"><Star size={19} fill="currentColor" aria-hidden="true" /></span>
-          Мастер желаний
-        </div>
-      </header>
+      <PublicHeader />
       <div className="landing-hero">
         <section className="landing-copy">
           <p className="eyebrow">ПОДАРОК С ХАРАКТЕРОМ</p>
           <h1>Маленькие чеки для больших радостей</h1>
           <p>Создайте чековую книжку для близкого человека. Придумайте желания, оформите карточки и распечатайте подарок или сохраните его в PDF.</p>
-          <a className="primary-button landing-cta" href="#editor" onClick={onStart}>
+          <a className="primary-button landing-cta" href="/projects/new" onClick={(event) => { event.preventDefault(); onStart(); }}>
             Новый проект <ArrowRight size={19} aria-hidden="true" />
           </a>
         </section>
@@ -592,53 +589,163 @@ export default function Home() {
   const [editorOpen, setEditorOpen] = useState(false);
 
   useEffect(() => {
-    const syncEditor = () => setEditorOpen(window.location.hash === "#editor");
-    syncEditor();
-    window.addEventListener("hashchange", syncEditor);
-    return () => window.removeEventListener("hashchange", syncEditor);
+    const reloadProject = () => window.location.reload();
+    window.addEventListener("popstate", reloadProject);
+    return () => window.removeEventListener("popstate", reloadProject);
   }, []);
+
   const [loaded, setLoaded] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState("Загрузка…");
   const [showMenu, setShowMenu] = useState(false);
   const [selectedPreview, setSelectedPreview] = useState(0);
   const [validation, setValidation] = useState("");
+  const [invoice, setInvoice] = useState<{ id: string; status: string; personal_account?: string; qr?: string; download?: string } | null>(null);
+  const [paymentError, setPaymentError] = useState("");
+  const [paymentNotice, setPaymentNotice] = useState("");
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [copiedAccount, setCopiedAccount] = useState(false);
+  useEffect(() => {
+    if (!copiedAccount) return;
+    const timer = window.setTimeout(() => setCopiedAccount(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedAccount]);
+  useEffect(() => { setCopiedAccount(false); }, [invoice?.id]);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const printDialog = useRef<HTMLDialogElement>(null);
+  const startedNewProject = useRef(false);
+  const revision = useRef(1);
+  const savedPayload = useRef("");
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef({ book, step });
+  latest.current = { book, step };
+  const [creatingProject, setCreatingProject] = useState(false);
+  const renderOnly = typeof window !== "undefined" && window.location.search.includes("render_invoice=");
 
-  function deleteProject() {
-    const freshBook = structuredClone(INITIAL);
-    freshBook.title = "";
-    localStorage.removeItem(STORAGE_KEY);
-    setBook(freshBook);
-    setStep(0);
-    setSelectedPreview(0);
-    setValidation("");
-    setShowMenu(false);
-    deleteDialog.current?.close();
-    editorScroll.current?.scrollTo(0, 0);
+  async function api(path: string, options?: RequestInit) {
+    const response = await fetch(path, { signal: AbortSignal.timeout(30000), ...options, headers: {
+      "Accept": "application/json", "Content-Type": "application/json", ...options?.headers,
+    } });
+    const data = response.status === 204 ? null : await response.json();
+    if (!response.ok) throw new Error(data?.message || "Ошибка соединения с сервером.");
+    return data;
   }
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as { book?: Book; step?: number };
-        if (parsed.book && typeof parsed.book.title === "string") {
-          setBook({ ...INITIAL, ...parsed.book,
-            completed: parsed.book.completed ?? Array.from(
-              { length: Math.min(32, Math.max(0, (Number(parsed.step) || 0) - 1)) },
-              (_, index) => index + 1,
-            ),
-            count: Math.min(30, Math.max(1, Number(parsed.book.count) || 13)) });
-          setStep(Math.max(0, Number(parsed.step) || 0));
-        }
+    let active = true;
+    async function load() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has("render_invoice")) {
+        try {
+          const data = await api("/api/render/" + params.get("render_invoice") + "?" +
+            new URLSearchParams({ expires: params.get("expires") || "", signature: params.get("signature") || "" }));
+          if (!active) return;
+          setBook({ ...INITIAL, ...data.book });
+          setLoaded(true);
+          setEditorOpen(true);
+        } catch { if (active) setValidation("Не удалось загрузить печатную версию."); }
+        return;
       }
-    } catch { /* A damaged draft simply starts fresh. */ }
-    setLoaded(true);
+      if (window.location.pathname === "/projects/new") {
+        if (!startedNewProject.current) {
+          startedNewProject.current = true;
+          await createProject();
+          setLoaded(true);
+        }
+        return;
+      }
+      const match = window.location.pathname.match(/^\/projects\/([a-f0-9-]{36})$/i);
+      if (!match) { setLoaded(true); return; }
+      setEditorOpen(true);
+      try {
+        const data = await api("/api/projects/" + match[1]);
+        if (!active) return;
+        revision.current = data.revision;
+        const normalized = { ...INITIAL, ...data.book };
+        savedPayload.current = JSON.stringify({ book: normalized, step: data.step });
+        setBook(normalized); setStep(data.step); setProjectId(data.id);
+        setSaveStatus("Сохранено");
+      } catch (error) {
+        if (active) setValidation((error as Error).message);
+      } finally { if (active) setLoaded(true); }
+    }
+    void load();
+    return () => { active = false; };
   }, []);
 
+  function saveProject() {
+    if (!projectId || renderOnly) return Promise.resolve();
+    const operation = queue.current.catch(() => {}).then(async () => {
+      const payload = JSON.stringify(latest.current);
+      if (payload === savedPayload.current) return;
+      setSaveStatus("Сохранение…");
+      try {
+        const data = await api("/api/projects/" + projectId, {
+          method: "PUT", body: JSON.stringify({ ...latest.current, revision: revision.current }),
+        });
+        revision.current = data.revision;
+        savedPayload.current = payload;
+        setSaveStatus("Сохранено");
+      } catch (error) { setSaveStatus((error as Error).message); throw error; }
+    });
+    queue.current = operation;
+    return operation;
+  }
+
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify({ book, step }));
-  }, [book, step, loaded]);
+    if (!loaded || !projectId || renderOnly) return;
+    const timer = window.setTimeout(() => { void saveProject().catch(() => {}); }, 700);
+    return () => window.clearTimeout(timer);
+  }, [book, step, loaded, projectId]);
+
+  async function createProject() {
+    if (creatingProject) return;
+    setCreatingProject(true);
+    try {
+      await queue.current.catch(() => {});
+      setValidation("");
+      const data = await api("/api/projects", { method: "POST", body: JSON.stringify({ book: INITIAL, step: 0 }) });
+      revision.current = data.revision ?? 1;
+      savedPayload.current = JSON.stringify({ book: INITIAL, step: 0 });
+      setBook(structuredClone(INITIAL)); setStep(0); setInvoice(null);
+      setProjectId(data.id); setLoaded(true); setEditorOpen(true); setSaveStatus("Сохранено");
+      if (window.location.pathname === "/projects/new") window.history.replaceState(null, "", "/projects/" + data.id);
+      else window.history.pushState(null, "", "/projects/" + data.id);
+    } catch (error) { setValidation((error as Error).message); }
+    finally { setCreatingProject(false); }
+  }
+
+  async function deleteProject() {
+    if (!projectId) return;
+    try {
+      await queue.current.catch(() => {});
+      await api("/api/projects/" + projectId, { method: "DELETE" });
+      window.location.assign("/");
+    } catch (error) { setValidation((error as Error).message); deleteDialog.current?.close(); }
+  }
+
+  async function checkout() {
+    printDialog.current?.showModal();
+    setPaymentBusy(true); setPaymentError(""); setPaymentNotice(""); setInvoice(null);
+    try {
+      await saveProject();
+      const data = await api("/api/projects/" + projectId + "/invoices", { method: "POST" });
+      setInvoice(data);
+    } catch (error) { setPaymentError((error as Error).message); }
+    finally { setPaymentBusy(false); }
+  }
+
+  async function checkPayment() {
+    if (!invoice) return;
+    setPaymentBusy(true); setPaymentError(""); setPaymentNotice("");
+    try {
+      const updated = await api("/api/projects/" + projectId + "/invoices/" + invoice.id);
+      setInvoice(updated);
+      setPaymentNotice(updated.status === "pending" ? "Оплата пока не поступила. Если вы уже оплатили, повторите проверку чуть позже." : "");
+    }
+    catch (error) { setPaymentError((error as Error).message); }
+    finally { setPaymentBusy(false); }
+  }
 
   const finalStep = 3 + book.count;
   const currentStep = Math.min(step, finalStep);
@@ -719,28 +826,42 @@ export default function Home() {
     editorScroll.current?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function printBook() {
-    window.print();
-  }
 
   const printFormat = getPrintFormat(book.printFormat);
   const paperSize = `${printFormat.width}mm ${printFormat.height}mm`;
   const sectionTitle = currentStep === 0 ? "Новый проект" : currentStep === 1 ? "Обложка" : currentStep === 2 ? "Правила" : isWishStep ? `Желание ${wishIndex + 1}` : "Готово к печати";
 
-  if (!editorOpen) {
-    return <ProjectLanding onStart={() => {
-      setStep(0);
-      setEditorOpen(true);
-      editorScroll.current?.scrollTo(0, 0);
-    }} />;
+  if (renderOnly && loaded) {
+    const format = getPrintFormat(book.printFormat);
+    return <>
+      <style>{`@page { size: ${format.width}mm ${format.height}mm; margin: 0; }
+        @media print { :root { --paper-width: ${format.width}mm; --paper-height: ${format.height}mm; } }`}</style>
+      <div className="print-root" data-print-ready="true">
+        <div className="print-page"><BookCard book={book} kind="cover" /></div>
+        <div className="print-page"><BookCard book={book} kind="rules" /></div>
+        {Array.from({ length: book.count }, (_, index) => <div className="print-page" key={index}>
+          <BookCard book={book} kind="wish" wishIndex={index} />
+        </div>)}
+      </div>
+    </>;
   }
+
+  if (!editorOpen) {
+    return <><ProjectLanding onStart={() => { void createProject(); }} />
+      {validation && <p className="validation" role="alert">{validation}</p>}</>;
+  }
+
+  if (!loaded) return <p role="status">Загрузка проекта…</p>;
+  if (!projectId && !renderOnly) return <div className="validation" role="alert">
+    {validation || "Проект не найден."} <a href="/">На главную</a>
+  </div>;
 
   return (
     <>
       <div className="app-shell ym-hide-content">
         <header className="topbar">
-          <div className="editor-brand"><a className="home-back" href="#" aria-label="Вернуться на главную" onClick={() => setShowMenu(false)}><ArrowLeft size={20} /></a><div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span><span>Мастер желаний</span></div></div>
-          <div className="topbar-right"><span className="autosave"><span /> Автосохранение</span><span className="topbar-divider" /><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
+          <div className="editor-brand"><a className="home-back" href="/" aria-label="Вернуться на главную" onClick={() => setShowMenu(false)}><ArrowLeft size={20} /></a><div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span><span>Мастер желаний</span></div></div>
+          <div className="topbar-right"><span className="autosave"><span /> {saveStatus}</span><span className="topbar-divider" /><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
           <button className="mobile-menu-button" type="button" onClick={() => setShowMenu(!showMenu)} aria-label="Открыть этапы"><Menu size={21} /></button>
         </header>
 
@@ -883,8 +1004,8 @@ export default function Home() {
                     <p className="panel-help">Обложка, правила и {book.count} {book.count === 1 ? "чек" : book.count < 5 ? "чека" : "чеков"} собраны в один набор.</p>
                     <div className="summary-grid"><div><strong>{book.count + 2}</strong><span>страниц всего</span></div><div><strong>{printFormat.label}</strong><span>формат бумаги</span></div></div>
                     <button type="button" className="print-button" aria-haspopup="dialog"
-                      onClick={() => printDialog.current?.showModal()}>
-                      <Printer size={20} /> Заказать печать
+                      onClick={checkout}>
+                      <Download size={20} /> <span>Скачать проект за 6,90 <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
                     </button>
                   </div>
                 )}
@@ -903,17 +1024,31 @@ export default function Home() {
                   </div>
                 )}
                 {validation && <p className="validation editor-validation" role="alert">{validation}</p>}
-                {currentStep !== finalStep && <div className="editor-actions"><button className="secondary-button" type="button" onClick={() => goTo(currentStep - 1)} disabled={currentStep === 0}><ArrowLeft size={18} /> Назад</button><button className="primary-button" type="button" onClick={moveNext}>{currentStep === 0 ? "Новый проект" : currentStep === finalStep - 1 ? "Предпросмотр" : "Далее"}<ArrowRight size={18} /></button></div>}
-              </section>
-
-              <section className="preview-panel">
-                <div className="preview-heading"><div><span className="preview-dot" /> Предпросмотр</div><span>{printFormat.label}</span></div>
-                {currentStep === finalStep ? (
-                  <><div className="preview-carousel"><BookCard book={book} kind={previewItems[selectedPreview] ?? "cover"} wishIndex={Math.max(0, selectedPreview - 2)} /></div><div className="preview-selector"><span>Карточка {selectedPreview + 1} из {previewItems.length}</span><div><button type="button" onClick={() => setSelectedPreview(Math.max(0, selectedPreview - 1))} disabled={selectedPreview === 0} aria-label="Предыдущая карточка"><ArrowLeft size={17} /></button><button type="button" onClick={() => setSelectedPreview(Math.min(previewItems.length - 1, selectedPreview + 1))} disabled={selectedPreview === previewItems.length - 1} aria-label="Следующая карточка"><ArrowRight size={17} /></button></div></div><div className="page-strip">{previewItems.map((kind, index) => <button type="button" key={index} className={selectedPreview === index ? "is-active" : ""} onClick={() => setSelectedPreview(index)} title={index === 0 ? "Обложка" : index === 1 ? "Правила" : `Желание ${index - 1}`}>{index === 0 ? <BookOpen size={16} /> : index === 1 ? <Sparkles size={16} /> : index - 1}</button>)}</div></>
-                ) : (
-                  <><div className="live-preview-card"><BookCard book={book} kind={currentStep === 2 ? "rules" : isWishStep ? "wish" : "cover"} wishIndex={wishIndex} onIconChange={isWishStep ? (iconLayout) => updateWish(wishIndex, { iconLayout }) : undefined} /></div><div className="preview-caption"><span className="caption-icon"><Sparkles size={16} /></span><span>{currentStep === 0 ? "Так будет выглядеть обложка. На следующем шаге её можно настроить." : currentStep === 1 ? "Обложка будет первой страницей в наборе." : currentStep === 2 ? "Правила идут сразу после обложки." : "Справа отрывная часть чека, слева место для дырокола."}</span></div></>
+                {currentStep !== finalStep && (
+                  <div className="editor-actions">
+                    {currentStep > 0 && (
+                      <button className="secondary-button" type="button" onClick={() => goTo(currentStep - 1)}>
+                        <ArrowLeft size={18} /> Назад
+                      </button>
+                    )}
+                    <button className="primary-button" type="button" onClick={moveNext}>
+                      {currentStep === finalStep - 1 ? "Предпросмотр" : "Далее"} <ArrowRight size={18} />
+                    </button>
+                  </div>
                 )}
               </section>
+
+              <div className="preview-column">
+                <section className="preview-panel">
+                  <div className="preview-heading"><div><span className="preview-dot" /> Предпросмотр</div><span>{printFormat.label}</span></div>
+                  {currentStep === finalStep ? (
+                    <><div className="preview-carousel"><BookCard book={book} kind={previewItems[selectedPreview] ?? "cover"} wishIndex={Math.max(0, selectedPreview - 2)} /></div><div className="preview-selector"><span>Карточка {selectedPreview + 1} из {previewItems.length}</span><div><button type="button" onClick={() => setSelectedPreview(Math.max(0, selectedPreview - 1))} disabled={selectedPreview === 0} aria-label="Предыдущая карточка"><ArrowLeft size={17} /></button><button type="button" onClick={() => setSelectedPreview(Math.min(previewItems.length - 1, selectedPreview + 1))} disabled={selectedPreview === previewItems.length - 1} aria-label="Следующая карточка"><ArrowRight size={17} /></button></div></div><div className="page-strip">{previewItems.map((kind, index) => <button type="button" key={index} className={selectedPreview === index ? "is-active" : ""} onClick={() => setSelectedPreview(index)} title={index === 0 ? "Обложка" : index === 1 ? "Правила" : `Желание ${index - 1}`}>{index === 0 ? <BookOpen size={16} /> : index === 1 ? <Sparkles size={16} /> : index - 1}</button>)}</div></>
+                  ) : (
+                    <><div className="live-preview-card"><BookCard book={book} kind={currentStep === 2 ? "rules" : isWishStep ? "wish" : "cover"} wishIndex={wishIndex} onIconChange={isWishStep ? (iconLayout) => updateWish(wishIndex, { iconLayout }) : undefined} /></div><div className="preview-caption"><span className="caption-icon"><Sparkles size={16} /></span><span>{currentStep === 0 ? "Так будет выглядеть обложка. На следующем шаге её можно настроить." : currentStep === 1 ? "Обложка будет первой страницей в наборе." : currentStep === 2 ? "Правила идут сразу после обложки." : "Справа отрывная часть чека, слева место для дырокола."}</span></div></>
+                  )}
+                </section>
+                <small className="watermark-note">* Водяной знак виден только в предпросмотре. Скачанный PDF будет без него.</small>
+              </div>
             </div>
           </main>
           <SiteFooter />
@@ -924,12 +1059,67 @@ export default function Home() {
       <dialog ref={printDialog} className="print-order-dialog"
         aria-labelledby="print-order-title">
         <div className="icon-field-heading">
-          <h2 id="print-order-title">Печать книжки</h2>
+          <h2 id="print-order-title">Сканируй QR для оплаты</h2>
           <button type="button" className="text-button" aria-label="Закрыть"
             onClick={() => printDialog.current?.close()}><X size={20} /></button>
         </div>
-                    <button type="button" className="print-button" onClick={printBook}><Printer size={20} /> Печатать книжку</button>
-                    <div className="print-hint"><Download size={18} /><p>В окне печати можно выбрать «Сохранить как PDF». Выберите бумагу {printFormat.label}, масштаб 100% и печать без полей, если её поддерживает принтер.</p></div>
+        {invoice?.status === "pending" && <>
+          <div className="payment-layout">
+            {invoice.qr && <div className="payment-qr-block">
+              <img className="payment-qr" src={invoice.qr} width={220} height={220} alt="QR-код для оплаты E-POS" />
+              <p className="payment-qr-caption">Отсканируй QR-код и оплати в своём банке</p>
+            </div>}
+            <section className="payment-manual" aria-label="Инструкция оплаты через ЕРИП">
+              <h3>Для оплаты в ЕРИП:</h3>
+              <ol className="payment-steps">
+                <li><p>В ЕРИП выберите:<br /><strong>Сервис E-POS / E-POS — оплата товаров и услуг</strong></p>
+                  <p>Или найдите по коду: <strong>4440631</strong></p></li>
+                <li><p>Введите лицевой счёт:</p>
+            {invoice.personal_account && <div className="payment-account">
+              <strong>{invoice.personal_account}</strong>
+              <button type="button" className="text-button payment-copy" aria-label={copiedAccount ? "Скопировано" : "Копировать лицевой счёт"} title={copiedAccount ? "Скопировано" : "Копировать лицевой счёт"} onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(invoice.personal_account!);
+                  setCopiedAccount(true);
+                } catch {
+                  setPaymentNotice("Не удалось скопировать. Выделите лицевой счёт и скопируйте вручную.");
+                }
+              }}>{copiedAccount ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}</button>
+            </div>}
+                  <p>Нажмите «Продолжить».</p></li>
+                <li><p>Проверьте сумму оплаты <strong>6,90 <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></strong> и подтвердите платёж.</p></li>
+              </ol>
+              <p className="payment-manual-note">После оплаты нажмите «Проверить оплату», затем скачайте PDF.</p>
+            </section>
+
+          </div>
+        </>}
+        <div className="payment-actions" aria-busy={paymentBusy}>
+          <div className="payment-action-buttons">
+            {invoice?.status === "paid" && invoice.download ?
+              <a className="primary-button" href={invoice.download}>Скачать PDF</a> :
+              invoice && ["cancelled", "expired"].includes(invoice.status) ?
+                <button type="button" className="primary-button" disabled={paymentBusy} onClick={checkout}>
+                  {paymentBusy && <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />}Получить новый счёт
+                </button> :
+                <button type="button" className="primary-button" disabled={paymentBusy || !invoice} onClick={checkPayment}>
+                  {paymentBusy && <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />}Проверить оплату
+                </button>}
+          </div>
+          <div className="payment-messages">
+            {paymentError && <p className="payment-message-error" role="alert">{paymentError}</p>}
+            {paymentNotice && <p role="status">{paymentNotice}</p>}
+            {invoice && !["pending", "paid"].includes(invoice.status) && <p role="status">{({
+              cancelled: "Платёжный сервис отменил счёт. Для оплаты получите новый счёт.",
+              expired: "Срок действия счёта истёк. Для оплаты получите новый счёт.",
+              partial: "Счёт оплачен частично. Полная оплата ещё не подтверждена.",
+              refunded: "По счёту зарегистрирован возврат. Скачивание недоступно.",
+            } as Record<string, string>)[invoice.status] ?? "Статус счёта ещё не подтверждён. Повторите проверку позже."}</p>}
+          </div>
+          <span className="payment-provider-logo">
+            <img src="https://express-pay.by/brandbook/logo.png" alt="Сервис «Экспресс Платежи»" width={100} />
+          </span>
+        </div>
       </dialog>
 
       <dialog ref={deleteDialog} className="delete-project-dialog"
@@ -945,7 +1135,7 @@ export default function Home() {
 
       <style>{`@page { size: ${paperSize}; margin: 0; }
         @media print { :root { --paper-width: ${printFormat.width}mm; --paper-height: ${printFormat.height}mm; } }`}</style>
-      <div className="print-root ym-hide-content" aria-hidden="true">
+      <div className="print-root ym-hide-content" data-print-ready={loaded ? "true" : "false"} aria-hidden="true">
         <div className="print-page"><BookCard book={book} kind="cover" /></div>
         <div className="print-page"><BookCard book={book} kind="rules" /></div>
         {Array.from({ length: book.count }, (_, index) => <div className="print-page" key={index}><BookCard book={book} kind="wish" wishIndex={index} /></div>)}

@@ -1,0 +1,85 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Project;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class ProjectController extends Controller
+{
+    private function validateProject(Request $request): array
+    {
+        abort_if(strlen($request->getContent()) > 8_000_000, 413);
+        $data = $request->validate([
+            'book' => 'required|array',
+            'book.title' => 'present|string|max:48',
+            'book.count' => 'required|integer|min:1|max:30',
+            'book.completed' => 'sometimes|array|list|max:32',
+            'book.completed.*' => 'integer|min:1|max:32|distinct',
+            'book.wishes' => 'required|array|max:30',
+            'book.rules' => 'required|array|min:1|max:5',
+            'book.rules.*' => 'present|string|max:125',
+            'book.wishes.*' => 'array',
+            'book.wishes.*.text' => 'present|string|max:100',
+            'book.coverTitle' => 'required|string|max:55',
+            'step' => 'required|integer|min:0|max:33',
+            'revision' => 'sometimes|required|integer|min:1',
+        ]);
+        $check = function (array $values) use (&$check): void {
+            foreach ($values as $key => $value) {
+                if (is_array($value)) {
+                    $check($value);
+                    continue;
+                }
+                if (in_array($key, ['image', 'backgroundImage'], true) && $value) {
+                    abort_unless(is_string($value) && preg_match('#^data:image/(svg\+xml|png|jpeg|webp|gif)[;,]#', $value), 422, 'Недопустимое изображение.');
+                    abort_if(strlen($value) > 800000, 422, 'Изображение слишком большое.');
+                }
+                if (in_array($key, ['backgroundColor', 'accentColor', 'textColor'], true) && $value) {
+                    abort_unless(is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value), 422);
+                }
+            }
+        };
+        $check($data['book']);
+        return $data;
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->validateProject($request);
+        return response()->json(Project::create([
+            'id' => (string) Str::uuid(), 'book' => $data['book'], 'step' => $data['step'],
+        ]), 201);
+    }
+
+    public function show(Project $project)
+    {
+        $book = $project->book;
+        if (!isset($book['completed'])) {
+            $lastCompleted = min($project->step - 1, $book['count'] + 2);
+            $book['completed'] = $lastCompleted > 0 ? range(1, $lastCompleted) : [];
+            $project->book = $book;
+        }
+        return response()->json($project)->header('Cache-Control', 'no-store');
+    }
+
+    public function update(Request $request, Project $project)
+    {
+        $data = $this->validateProject($request);
+        abort_unless(isset($data['revision']), 422);
+        return DB::transaction(function () use ($data, $project) {
+            $current = Project::lockForUpdate()->findOrFail($project->id);
+            abort_unless($current->revision === $data['revision'], 409, 'Проект изменён в другой вкладке. Обновите страницу.');
+            $current->update(['book' => $data['book'], 'step' => $data['step'], 'revision' => $current->revision + 1]);
+            return response()->json($current);
+        });
+    }
+
+    public function destroy(Project $project)
+    {
+        $project->delete();
+        return response()->noContent();
+    }
+}

@@ -4,6 +4,7 @@ import "./globals.css";
 
 const metrikaId = 114113381;
 const metrikaScript = `
+  if (!location.pathname.startsWith("/projects/") && !location.search.includes("render_invoice=")) {
   (function(m,e,t,r,i,k,a){
     m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
     m[i].l=1*new Date();
@@ -15,8 +16,9 @@ const metrikaScript = `
   })(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js?id=${metrikaId}', 'ym');
   ym(${metrikaId}, 'init', {
     ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer",
-    referrer:document.referrer, url:location.href, accurateTrackBounce:true, trackLinks:true
+    referrer:document.referrer, url:location.origin + "/", accurateTrackBounce:true, trackLinks:true
   });
+  }
 `;
 
 export const metadata: Metadata = {
@@ -38,10 +40,7 @@ export default function RootLayout({
       <body className="antialiased">
         <div className="site-content">{children}</div>
         <Script id="yandex-metrika" strategy="afterInteractive">{metrikaScript}</Script>
-        <noscript>
-          <img src={`https://mc.yandex.ru/watch/${metrikaId}`} width={1} height={1}
-            style={{ position: "absolute", left: -9999 }} alt="" />
-        </noscript>
+
       </body>
     </html>
   );
