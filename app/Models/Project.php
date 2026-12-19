@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 
 class Project extends Model
 {
@@ -35,11 +36,37 @@ class Project extends Model
     {
         return static::query()
             ->where('created_at', '<=', now()->subDay())
-            ->whereNotExists(FreeDownload::query()->whereColumn('project_id', 'projects.id'))
+            ->where(fn (Builder $query) => $query->whereNotNull('deleted_at')
+                ->orWhereNotExists(FreeDownload::query()->whereColumn('project_id', 'projects.id')))
             ->whereNotExists(Invoice::query()->whereColumn('project_id', 'projects.id')
                 ->where(fn (Builder $query) => $query
                     ->whereNotIn('status', ['expired', 'cancelled'])
                     ->orWhereNotNull('promo_redeemed_at')));
+    }
+
+    // Called with the project locked inside a transaction.
+    public function removeResources(): void
+    {
+        $grants = FreeDownload::where('project_id', $this->id);
+        $invoices = Invoice::where('project_id', $this->id)
+            ->whereIn('status', ['expired', 'cancelled'])->whereNull('promo_redeemed_at');
+
+        $keys = $grants->pluck('id')->map(fn ($id) => 'free-'.$id)
+            ->merge($invoices->pluck('id')->map(fn ($id) => 'paid-'.$id));
+
+        PdfExport::whereKey($keys->all())->delete();
+        $grants->delete();
+        $invoices->delete();
+
+        DB::afterCommit(function () use ($keys) {
+            foreach ($keys as $key) {
+                $path = PdfExport::path($key);
+                $files = array_filter(array_merge([$path], File::glob($path.'.*.tmp')), 'is_file');
+                if ($files && !File::delete($files)) {
+                    logger()->warning('Could not remove a project PDF', ['export' => $key]);
+                }
+            }
+        });
     }
 
     public function prune(): ?bool
@@ -57,7 +84,7 @@ class Project extends Model
                 return false;
             }
 
-            $invoices->delete();
+            $project->removeResources();
             return $project->forceDelete();
         });
     }

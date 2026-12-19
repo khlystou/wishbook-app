@@ -130,7 +130,9 @@ class PaymentController extends Controller
     private function downloadExport(string $id, string $projectId, bool $free)
     {
         $key = ($free ? 'free-' : 'paid-').$id;
-        $export = DB::transaction(function () use ($id, $free, $key) {
+        $export = DB::transaction(function () use ($id, $free, $key, $projectId) {
+            Project::lockForUpdate()->findOrFail($projectId);
+            if ($free) FreeDownload::findOrFail($id);
             PdfExport::insertOrIgnore(['id' => $key, 'status' => 'new', 'created_at' => now(), 'updated_at' => now()]);
             $export = PdfExport::lockForUpdate()->findOrFail($key);
             // Polling never starts a new attempt after a terminal failure.

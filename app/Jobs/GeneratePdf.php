@@ -8,6 +8,7 @@ use App\Models\PdfExport;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -27,13 +28,14 @@ class GeneratePdf implements ShouldQueue
     {
         $key = $this->key();
         $path = PdfExport::path($key);
+        if (!PdfExport::whereKey($key)->exists()) return;
         if (is_file($path)) {
             PdfExport::whereKey($key)->update(['status' => 'ready']);
             return;
         }
 
         if ($this->free) {
-            FreeDownload::findOrFail($this->id);
+            if (!FreeDownload::find($this->id)) return;
         } else {
             Invoice::whereKey($this->id)->where('status', 'paid')->firstOrFail();
         }
@@ -54,10 +56,15 @@ class GeneratePdf implements ShouldQueue
         $process->setInput(json_encode(['url' => $target, 'path' => $temporary, 'executablePath' => config('pdf.chrome_path')], JSON_THROW_ON_ERROR));
         try {
             $process->mustRun();
-            if (!is_file($temporary) || file_get_contents($temporary, false, null, 0, 5) !== '%PDF-' || !rename($temporary, $path)) {
+            if (!is_file($temporary) || file_get_contents($temporary, false, null, 0, 5) !== '%PDF-') {
                 throw new RuntimeException('Could not publish PDF.');
             }
-            PdfExport::whereKey($key)->update(['status' => 'ready']);
+            DB::transaction(function () use ($key, $temporary, $path) {
+                $export = PdfExport::lockForUpdate()->find($key);
+                if (!$export) return;
+                if (!rename($temporary, $path)) throw new RuntimeException('Could not publish PDF.');
+                $export->update(['status' => 'ready']);
+            });
         } catch (Throwable $exception) {
             $output = $process->isStarted() ? $process->getErrorOutput() : '';
             preg_match('/^PDF_STAGE=([a-z0-9-]+)\r?$/m', $output, $match);

@@ -13,9 +13,33 @@ class ProjectController extends Controller
     private function validateProject(Request $request): array
     {
         abort_if(strlen($request->getContent()) > 8_000_000, 413);
+        $appearance = [
+            'backgroundImage' => 'sometimes|nullable|string',
+            'backgroundOpacity' => 'sometimes|numeric|between:0,100',
+            'backgroundColor' => 'sometimes|string',
+            'accentColor' => 'sometimes|string',
+            'textColor' => 'sometimes|string',
+        ];
+        $appearanceRules = [];
+        foreach ($appearance as $key => $rule) {
+            $appearanceRules['book.'.$key] = $rule;
+            $appearanceRules['book.pageAppearance.*.'.$key] = $rule;
+        }
+
         $data = $request->validate([
             'book' => 'required|array',
             'book.title' => 'present|string|max:48',
+            'book.recipient' => 'sometimes|string|max:100',
+            'book.issued' => 'sometimes|string|max:10',
+            'book.validFrom' => 'sometimes|string|max:10',
+            'book.validUntil' => 'sometimes|string|max:10',
+            'book.coverPalette' => 'sometimes|integer|min:0',
+            'book.printFormat' => 'sometimes|string|max:20',
+            'book.template' => 'sometimes|string|max:30',
+            'book.pattern' => 'sometimes|string|max:30',
+            'book.patternDensity' => 'sometimes|numeric',
+            'book.patternSeed' => 'sometimes|numeric',
+            'book.pageAppearance' => 'sometimes|array|max:32',
             'book.count' => 'required|integer|min:1|max:30',
             'book.completed' => 'sometimes|array|list|max:32',
             'book.completed.*' => 'integer|min:1|max:32|distinct',
@@ -24,10 +48,17 @@ class ProjectController extends Controller
             'book.rules.*' => 'present|string|max:125',
             'book.wishes.*' => 'array',
             'book.wishes.*.text' => 'present|string|max:100',
+            'book.wishes.*.art' => 'sometimes|string|max:30',
+            'book.wishes.*.palette' => 'sometimes|integer|min:0',
+            'book.wishes.*.image' => 'sometimes|nullable|string',
+            'book.wishes.*.iconLayout' => 'sometimes|array:x,y,size',
+            'book.wishes.*.iconLayout.x' => 'required_with:book.wishes.*.iconLayout|numeric',
+            'book.wishes.*.iconLayout.y' => 'required_with:book.wishes.*.iconLayout|numeric',
+            'book.wishes.*.iconLayout.size' => 'required_with:book.wishes.*.iconLayout|numeric',
             'book.coverTitle' => 'required|string|max:55',
             'step' => 'required|integer|min:0|max:33',
             'revision' => 'sometimes|required|integer|min:1',
-        ]);
+        ] + $appearanceRules);
         $check = function (array $values) use (&$check): void {
             foreach ($values as $key => $value) {
                 if (is_array($value)) {
@@ -94,7 +125,14 @@ class ProjectController extends Controller
         DB::transaction(function () use ($project) {
             $current = Project::lockForUpdate()->findOrFail($project->id);
             $current->ensureEditable();
-            $current->delete();
+            $current->removeResources();
+            if (!\App\Models\Invoice::where('project_id', $current->id)->exists()) {
+                $current->forceDelete();
+            } else {
+                // Preserve the checkout snapshot until ExpressPay confirms the outcome.
+                $current->update(['book' => []]);
+                $current->delete();
+            }
         });
         return response()->noContent();
     }

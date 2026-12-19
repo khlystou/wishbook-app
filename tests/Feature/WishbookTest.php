@@ -91,6 +91,59 @@ class WishbookTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_saved_images_reach_the_print_snapshot(): void
+    {
+        $payload = $this->payload();
+        $url = '/api/projects/'.$this->postJson('/api/projects', $payload)->assertCreated()->json('id');
+        $svg = 'data:image/svg+xml;base64,'.base64_encode('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>');
+        $payload['book']['backgroundImage'] = $svg;
+        $payload['book']['pageAppearance']['wish-0'] = ['backgroundImage' => $svg, 'backgroundOpacity' => 50];
+        $payload['book']['wishes'][0]['image'] = $svg;
+        $payload['book']['wishes'][0]['iconLayout'] = ['x' => 10, 'y' => -4, 'size' => 120];
+        $this->putJson($url, $payload + ['revision' => 1])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('book.backgroundImage', $svg)
+            ->assertJsonPath('book.pageAppearance.wish-0.backgroundOpacity', 50)
+            ->assertJsonPath('book.wishes.0.image', $svg);
+
+        $this->postJson($url.'/promo', ['code' => 'FREE100'])->assertOk();
+        $grant = $this->postJson($url.'/invoices')->assertOk()->json('id');
+        $render = URL::temporarySignedRoute('free.render', now()->addMinute(), ['grant' => $grant], false);
+        $this->getJson($render)->assertOk()->assertJsonPath('book.backgroundImage', $svg)
+            ->assertJsonPath('book.pageAppearance.wish-0.backgroundImage', $svg)
+            ->assertJsonPath('book.wishes.0.image', $svg)
+            ->assertJsonPath('book.wishes.0.iconLayout.size', 120);
+
+        $payload['book']['backgroundImage'] = 'https://example.com/background.png';
+        $this->putJson($url, $payload + ['revision' => 2])->assertStatus(422);
+    }
+
+    public function test_deleting_project_removes_free_export_and_its_cached_pdf(): void
+    {
+        \Illuminate\Support\Facades\Bus::fake();
+        $base = '/api/projects/'.$this->postJson('/api/projects', $this->payload())->json('id');
+        $this->postJson($base.'/promo', ['code' => 'FREE100'])->assertOk();
+        $grant = $this->postJson($base.'/invoices')->assertOk()->json();
+        $this->getJson($grant['download'])->assertAccepted();
+        $key = 'free-'.$grant['id'];
+        $path = \App\Models\PdfExport::path($key);
+        $files = \Illuminate\Support\Facades\File::getFacadeRoot();
+        $files->ensureDirectoryExists(dirname($path));
+        $files->put($path, '%PDF-test');
+        $files->put($path.'.partial.tmp', 'partial');
+
+        try {
+            $this->deleteJson($base)->assertNoContent();
+            $this->assertDatabaseMissing('free_downloads', ['id' => $grant['id']]);
+            $this->assertDatabaseMissing('pdf_exports', ['id' => $key]);
+            $this->assertFileDoesNotExist($path);
+            $this->assertFileDoesNotExist($path.'.partial.tmp');
+            $this->getJson($grant['download'])->assertNotFound();
+            (new \App\Jobs\GeneratePdf($grant['id'], true))->handle();
+        } finally {
+            $files->delete([$path, $path.'.partial.tmp']);
+        }
+    }
+
     public function test_project_roundtrip_conflict_and_deletion(): void
     {
         $created = $this->postJson('/api/projects', $this->payload())->assertCreated()->json();
