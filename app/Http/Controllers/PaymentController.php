@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Invoice;
+use App\Models\FreeDownload;
 use App\Models\PromoCode;
 use Illuminate\Http\Request;
 use App\Models\Project;
@@ -21,12 +22,13 @@ class PaymentController extends Controller
         $code = mb_strtoupper(trim($request->validate(['code' => 'required|string|max:64'])['code']));
         return DB::transaction(function () use ($project, $provider, $code) {
             $project = Project::lockForUpdate()->findOrFail($project->id);
+            $project->ensureEditable();
             $promo = PromoCode::where('code', $code)->lockForUpdate()->first();
             abort_unless($promo, 422, 'Промокод не найден.');
             $invoice = Invoice::where('project_id', $project->id)->where('revision', $project->revision)
                 ->whereNotIn('status', ['expired','cancelled'])->latest()->lockForUpdate()->first();
             $promo->checkAvailable($invoice);
-            if ($invoice) {
+            if ($invoice && (int) $promo->percent !== 100) {
                 abort_unless($invoice->status === 'pending' && $invoice->provider_id && $invoice->expires_at->isFuture(),
                     409, 'Проверьте статус выставленного счёта.');
                 abort_unless($provider->status($invoice) === 1, 409, 'Статус счёта изменился. Проверьте оплату.');
@@ -42,20 +44,28 @@ class PaymentController extends Controller
 
     public function store(Project $project, ExpressPay $provider)
     {
-        abort_unless(config('expresspay.token') && config('expresspay.secret'), 503, 'Оплата ещё не настроена.');
         $invoice = DB::transaction(function () use ($project) {
             $project = Project::lockForUpdate()->findOrFail($project->id);
+            if ($paid = $project->paidInvoice()) return $paid;
             $book = $project->book;
             abort_unless(trim($book['title'] ?? '') !== '', 422, 'Укажите название проекта.');
             for ($index = 0; $index < ($book['count'] ?? 0); $index++) {
                 abort_unless(trim($book['wishes'][$index]['text'] ?? '') !== '', 422, 'Заполните все желания.');
             }
+            $grant = FreeDownload::where('project_id', $project->id)->where('revision', $project->revision)->first();
+            if ($grant) return $grant;
+            $promo = $project->promo_code_id ? PromoCode::lockForUpdate()->findOrFail($project->promo_code_id) : null;
+            if ($promo && (int) $promo->percent === 100) {
+                $promo->checkAvailable();
+                return FreeDownload::create(['project_id' => $project->id, 'revision' => $project->revision,
+                    'promo_code_id' => $promo->id, 'snapshot' => $book]);
+            }
+            abort_unless(config('expresspay.token') && config('expresspay.secret'), 503, 'Оплата ещё не настроена.');
             $previous = Invoice::where('project_id', $project->id)->where('revision', $project->revision)
                 ->whereIn('status', ['creating','pending','paid','unknown'])->latest()->first();
             if ($previous && ($previous->status === 'paid' || $previous->expires_at->isFuture())) {
                 return $previous;
             }
-            $promo = $project->promo_code_id ? PromoCode::lockForUpdate()->findOrFail($project->promo_code_id) : null;
             $promo?->checkAvailable();
             $account = app(InvoiceAccountNumber::class)->reserve();
             return Invoice::create($account + [
@@ -65,6 +75,11 @@ class PaymentController extends Controller
                 'snapshot' => $project->book, 'expires_at' => now()->addDay(),
             ]);
         });
+        if ($invoice instanceof FreeDownload) {
+            return response()->json(['id' => $invoice->id, 'status' => 'free', 'amount' => '0.00', 'currency' => 'BYN',
+                'download' => URL::temporarySignedRoute('free.download', now()->addMinutes(5), ['grant' => $invoice->id], false),
+            ])->header('Cache-Control', 'no-store');
+        }
         if ($invoice->wasRecentlyCreated) {
             try {
                 $invoice->update(['provider_id' => $provider->create($invoice), 'status' => 'pending']);
@@ -98,8 +113,24 @@ class PaymentController extends Controller
     {
         abort_unless($invoice->status === 'paid', 403);
         $url = URL::temporarySignedRoute('invoice.render', now()->addMinutes(2), ['invoice' => $invoice->id], false);
+        return $this->exportPdf($url, $invoice->id, $invoice->project_id);
+    }
+
+    public function freeDownload(FreeDownload $grant)
+    {
+        $url = URL::temporarySignedRoute('free.render', now()->addMinutes(2), ['grant' => $grant->id], false);
+        return $this->exportPdf($url, $grant->id, $grant->project_id, true);
+    }
+
+    public function freeRender(FreeDownload $grant)
+    {
+        return response()->json(['book' => $grant->snapshot])->header('Cache-Control', 'no-store');
+    }
+
+    private function exportPdf(string $url, string $id, string $projectId, bool $free = false)
+    {
         $query = parse_url($url, PHP_URL_QUERY);
-        $target = rtrim(config('pdf.render_origin'), '/').'/?render_invoice='.$invoice->id.'&'.$query;
+        $target = rtrim(config('pdf.render_origin'), '/').'/?render_invoice='.$id.($free ? '&free=1' : '').'&'.$query;
         $path = storage_path('app/private/'.Str::uuid().'.pdf');
         $process = new Process([config('pdf.node_path'), base_path('scripts/export-pdf.mjs')], base_path());
         $process->setTimeout(60);
@@ -111,7 +142,7 @@ class PaymentController extends Controller
             @unlink($path);
             abort(503, 'Не удалось сформировать PDF. Повторите скачивание позже.');
         }
-        return response()->download($path, 'wishbook-'.$invoice->project_id.'.pdf')->deleteFileAfterSend();
+        return response()->download($path, 'wishbook-'.$projectId.'.pdf')->deleteFileAfterSend();
     }
 
     public function render(Invoice $invoice)

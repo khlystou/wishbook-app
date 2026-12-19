@@ -6,6 +6,7 @@ use App\Models\Project;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\URL;
 
 class ProjectController extends Controller
 {
@@ -56,6 +57,14 @@ class ProjectController extends Controller
 
     public function show(Project $project)
     {
+        if ($paid = $project->paidInvoice()) {
+            return response()->json([
+                'id' => $project->id,
+                'book' => $paid->snapshot,
+                'download' => URL::temporarySignedRoute('project.download', now()->addMinutes(5), ['invoice' => $paid->id], false),
+            ])->header('Cache-Control', 'no-store');
+        }
+
         $book = $project->book;
         if (!isset($book['completed'])) {
             $lastCompleted = min($project->step - 1, $book['count'] + 2);
@@ -73,6 +82,7 @@ class ProjectController extends Controller
         abort_unless(isset($data['revision']), 422);
         return DB::transaction(function () use ($data, $project) {
             $current = Project::lockForUpdate()->findOrFail($project->id);
+            $current->ensureEditable();
             abort_unless($current->revision === $data['revision'], 409, 'Проект изменён в другой вкладке. Обновите страницу.');
             $current->update(['book' => $data['book'], 'step' => $data['step'], 'revision' => $current->revision + 1]);
             return response()->json($current);
@@ -81,7 +91,11 @@ class ProjectController extends Controller
 
     public function destroy(Project $project)
     {
-        $project->delete();
+        DB::transaction(function () use ($project) {
+            $current = Project::lockForUpdate()->findOrFail($project->id);
+            $current->ensureEditable();
+            $current->delete();
+        });
         return response()->noContent();
     }
 }

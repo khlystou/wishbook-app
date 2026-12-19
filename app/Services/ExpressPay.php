@@ -102,7 +102,10 @@ class ExpressPay
                 4 => 'partial', 7, 8 => 'refunded', 1 => 'pending', default => 'unknown',
             }];
             if ($changes['status'] === 'paid' && $invoice->promo_code_id) $changes['promo_redeemed_at'] = now();
-            Invoice::whereKey($invoice->id)->where('status', '!=', 'paid')->update($changes);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($invoice, $changes) {
+                \App\Models\Project::withTrashed()->lockForUpdate()->find($invoice->project_id);
+                Invoice::whereKey($invoice->id)->where('status', '!=', 'paid')->update($changes);
+            });
             $invoice->refresh();
         }
     }

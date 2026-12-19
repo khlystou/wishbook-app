@@ -609,6 +609,9 @@ export default function Home() {
   const [paymentError, setPaymentError] = useState("");
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paidDownload, setPaidDownload] = useState<string | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [copiedAccount, setCopiedAccount] = useState(false);
   useEffect(() => {
     if (!copiedAccount) return;
@@ -617,23 +620,6 @@ export default function Home() {
   }, [copiedAccount]);
   useEffect(() => { setCopiedAccount(false); }, [invoice?.id]);
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const [bookmarkHint, setBookmarkHint] = useState("");
-
-  async function helpBookmark() {
-    const agent = navigator.userAgent;
-    const ios = /iPad|iPhone|iPod/.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (ios && navigator.share) {
-      try {
-        await navigator.share({ title: book.title, url: window.location.href });
-        return;
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") return;
-      }
-    }
-    setBookmarkHint(ios ? "В меню браузера выберите «Поделиться», затем «Добавить закладку»."
-      : /Android/i.test(agent) ? "Откройте меню браузера и выберите «Добавить в закладки» или значок звезды."
-      : "Чтобы сохранить страницу проекта, нажмите " + (/Mac/i.test(agent) ? "⌘ + D" : "Ctrl + D") + ".");
-  }
   const printDialog = useRef<HTMLDialogElement>(null);
   const startedNewProject = useRef(false);
   const revision = useRef(1);
@@ -659,7 +645,7 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       if (params.has("render_invoice")) {
         try {
-          const data = await api("/api/render/" + params.get("render_invoice") + "?" +
+          const data = await api((params.has("free") ? "/api/free-render/" : "/api/render/") + params.get("render_invoice") + "?" +
             new URLSearchParams({ expires: params.get("expires") || "", signature: params.get("signature") || "" }));
           if (!active) return;
           setBook({ ...INITIAL, ...data.book });
@@ -685,6 +671,7 @@ export default function Home() {
         revision.current = data.revision;
         const normalized = { ...INITIAL, ...data.book };
         savedPayload.current = JSON.stringify({ book: normalized, step: data.step });
+        setPaidDownload(data.download ?? null);
         setPromo(data.promo ?? null); setBook(normalized); setStep(data.step); setProjectId(data.id);
         setSaveStatus("Сохранено");
       } catch (error) {
@@ -696,7 +683,7 @@ export default function Home() {
   }, []);
 
   function saveProject() {
-    if (!projectId || renderOnly) return Promise.resolve();
+    if (!projectId || renderOnly || paidDownload) return Promise.resolve();
     const operation = queue.current.catch(() => {}).then(async () => {
       const payload = JSON.stringify(latest.current);
       if (payload === savedPayload.current) return;
@@ -747,14 +734,53 @@ export default function Home() {
   }
 
   async function checkout() {
+    setDownloadError("");
     printDialog.current?.showModal();
     setPaymentBusy(true); setPaymentError(""); setPaymentNotice(""); setInvoice(null);
     try {
       await saveProject();
       const data = await api("/api/projects/" + projectId + "/invoices", { method: "POST" });
       setInvoice(data);
+      if (data.status === "paid" && data.download) window.location.reload();
     } catch (error) { setPaymentError((error as Error).message); }
     finally { setPaymentBusy(false); }
+  }
+
+  async function downloadPdf() {
+    if ((!invoice?.download && !paidDownload) || downloadBusy) return;
+    setDownloadBusy(true);
+    setDownloadError("");
+    try {
+      const url = paidDownload
+        ? (await api("/api/projects/" + projectId)).download
+        : invoice?.download;
+      if (!url) throw new Error("Не удалось получить ссылку на PDF.");
+      const response = await fetch(url, {
+        headers: { Accept: "application/pdf, application/json" },
+        signal: AbortSignal.timeout(90000),
+      });
+      if (response.status === 403) {
+        throw new Error("Ссылка на PDF больше не действует. Закройте окно и откройте скачивание снова.");
+      }
+      if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+        throw new Error("Не удалось подготовить PDF. Попробуйте ещё раз.");
+      }
+      const fileUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = fileUrl;
+      link.download = "wishbook-" + projectId + ".pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60000);
+    } catch (error) {
+      setDownloadError(error instanceof Error && error.name === "TimeoutError"
+        ? "Подготовка PDF заняла слишком много времени. Попробуйте ещё раз."
+        : error instanceof Error && error.name !== "TypeError"
+          ? error.message : "Не удалось скачать PDF. Проверьте соединение и попробуйте ещё раз.");
+    } finally {
+      setDownloadBusy(false);
+    }
   }
 
   async function checkPayment() {
@@ -763,6 +789,7 @@ export default function Home() {
     try {
       const updated = await api("/api/projects/" + projectId + "/invoices/" + invoice.id);
       setInvoice(updated);
+      if (updated.status === "paid" && updated.download) window.location.reload();
       setPaymentNotice(updated.status === "pending" ? "Оплата пока не поступила. Если вы уже оплатили, повторите проверку чуть позже." : "");
     }
     catch (error) { setPaymentError((error as Error).message); }
@@ -877,6 +904,28 @@ export default function Home() {
   if (!projectId && !renderOnly) return <div className="validation" role="alert">
     {validation || "Проект не найден."} <a href="/">На главную</a>
   </div>;
+
+  const downloadAction = <>
+    <button type="button" className="primary-button download-file" disabled={downloadBusy}
+      aria-busy={downloadBusy} onClick={downloadPdf}>
+      {downloadBusy ? <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />
+        : <Download size={18} aria-hidden="true" />}
+      {downloadBusy ? "Подготавливаем PDF…" : "Скачать PDF"}
+    </button>
+    {downloadError && <p className="validation" role="alert">{downloadError}</p>}
+    <p className="download-bookmark-note">Добавьте эту страницу проекта в избранное, чтобы вернуться к книжке и снова скачать PDF.</p>
+  </>;
+
+  if (paidDownload) {
+    return <div className="paid-project-page ym-hide-content">
+      <main className="editor-panel editor-inner">
+        <h1>Ваша книжка готова!</h1>
+        <p className="paid-project-title">{book.title} · {printFormat.label}</p>
+        {downloadAction}
+      </main>
+      <SiteFooter />
+    </div>;
+  }
 
   return (
     <>
@@ -1107,10 +1156,10 @@ export default function Home() {
         </form>
       </dialog>
 
-      <dialog ref={printDialog} onClose={() => setBookmarkHint("")} className={invoice?.status === "paid" ? "print-order-dialog download-dialog" : "print-order-dialog"}
+      <dialog ref={printDialog} className={(invoice?.status === "paid" || invoice?.status === "free") ? "print-order-dialog download-dialog" : "print-order-dialog"}
         aria-labelledby="print-order-title">
         <div className="icon-field-heading">
-          <h2 id="print-order-title">{invoice?.status === "paid" ? "Ваша книжка готова!" : "Сканируй QR для оплаты"}</h2>
+          <h2 id="print-order-title">{(invoice?.status === "paid" || invoice?.status === "free") ? "Ваша книжка готова!" : promo?.amount_minor === 0 ? "Получение книжки" : "Сканируй QR для оплаты"}</h2>
           <button type="button" className="text-button" aria-label="Закрыть"
             onClick={() => printDialog.current?.close()}><X size={20} /></button>
         </div>
@@ -1145,18 +1194,16 @@ export default function Home() {
 
           </div>
         </>}
-        {invoice?.status === "paid" && <div className="download-ticket">
+        {(invoice?.status === "paid" || invoice?.status === "free") && <div className="download-ticket">
           <span className="download-ticket-art" aria-hidden="true"><Gift size={30} /></span>
           <div><strong>{book.title}</strong><small>PDF для печати · {printFormat.label}</small></div>
           <span className="download-ticket-stub" aria-hidden="true"><Star size={18} fill="currentColor" /></span>
         </div>}
         <div className="payment-actions" aria-busy={paymentBusy}>
           <div className="payment-action-buttons">
-            {invoice?.status === "paid" && invoice.download ?
+            {(invoice?.status === "paid" || invoice?.status === "free") && invoice.download ?
               <>
-                <a className="primary-button download-file" href={invoice.download}><Download size={18} aria-hidden="true" /> Скачать PDF</a>
-                <p className="download-bookmark-note">Добавьте эту страницу проекта в <button type="button" className="bookmark-link" onClick={helpBookmark}>избранное</button>, чтобы вернуться к книжке и снова скачать PDF.</p>
-                {bookmarkHint && <p className="download-bookmark-note" role="status">{bookmarkHint}</p>}
+                {downloadAction}
               </> :
               invoice && ["cancelled", "expired"].includes(invoice.status) ?
                 <button type="button" className="primary-button" disabled={paymentBusy} onClick={checkout}>
@@ -1166,7 +1213,7 @@ export default function Home() {
                   {paymentBusy && <LoaderCircle className="payment-spinner" size={18} aria-hidden="true" />}Проверить оплату
                 </button>}
           </div>
-          {invoice?.status !== "paid" && <>
+          {(invoice?.status !== "paid" && invoice?.status !== "free") && <>
           <div className="payment-messages">
             {paymentError && <p className="payment-message-error" role="alert">{paymentError}</p>}
             {paymentNotice && <p role="status">{paymentNotice}</p>}

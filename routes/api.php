@@ -12,6 +12,8 @@ Route::middleware('throttle:wishbook-api')->group(function () {
     Route::post('projects/{project}/promo', [PaymentController::class, 'applyPromo'])->middleware('throttle:project-create');
     Route::post('projects/{project}/invoices', [PaymentController::class, 'store'])->whereUuid('project')->middleware('throttle:invoice-create');
     Route::get('projects/{project}/invoices/{invoice}', [PaymentController::class, 'show'])->whereUuid(['project','invoice']);
+    Route::get('free-downloads/{grant}', [PaymentController::class, 'freeDownload'])->middleware('signed:relative')->name('free.download');
+    Route::get('free-render/{grant}', [PaymentController::class, 'freeRender'])->middleware('signed:relative')->name('free.render');
     Route::get('render/{invoice}', [PaymentController::class, 'render'])
         ->whereUuid('invoice')->middleware('signed:relative')->name('invoice.render');
     Route::get('downloads/{invoice}', [PaymentController::class, 'download'])

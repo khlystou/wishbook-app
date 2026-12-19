@@ -30,6 +30,7 @@ class PromoCode extends Model
             ->when($existing, fn ($q) => $q->where('id', '!=', $existing->id))
             ->where(fn ($q) => $q->whereNotNull('promo_redeemed_at')
                 ->orWhereNotIn('status', ['expired', 'cancelled']))->count();
+        $used += FreeDownload::where('promo_code_id', $this->id)->count();
         abort_if($used >= $this->use_limit, 422, 'Свободных применений промокода больше нет.');
     }
 }

@@ -20,6 +20,57 @@ class WishbookTest extends TestCase
             'wishes' => [['text' => 'Кино']], 'rules' => ['Одно желание в день']], 'step' => 0];
     }
 
+    public function test_pruning_removes_old_unpaid_projects_but_keeps_downloads_and_unresolved_payments(): void
+    {
+        $create = fn () => $this->postJson('/api/projects', $this->payload())->assertCreated()->json('id');
+        $young = $create();
+        $draft = $create();
+        $expired = $create();
+        $pending = $create();
+        $paid = $create();
+        $free = $create();
+        Project::whereIn('id', [$draft, $expired, $pending, $paid, $free])->update(['created_at' => now()->subDay()]);
+
+        foreach ([$expired => 'expired', $pending => 'pending', $paid => 'paid'] as $id => $status) {
+            Invoice::create(['id' => (string) Str::uuid(), 'project_id' => $id, 'account_no' => $status,
+                'revision' => 1, 'snapshot' => $this->payload()['book'], 'status' => $status,
+                'expires_at' => now()->subMinute()]);
+        }
+        $this->postJson('/api/projects/'.$free.'/promo', ['code' => 'FREE100'])->assertOk();
+        $this->postJson('/api/projects/'.$free.'/invoices')->assertOk()->assertJsonPath('status', 'free');
+
+        $this->assertSame(2, (new Project)->pruneAll());
+        $this->assertDatabaseMissing('projects', ['id' => $draft]);
+        $this->assertDatabaseMissing('projects', ['id' => $expired]);
+        $this->assertDatabaseMissing('invoices', ['project_id' => $expired]);
+        foreach ([$young, $pending, $paid, $free] as $id) {
+            $this->assertDatabaseHas('projects', ['id' => $id]);
+        }
+    }
+
+    public function test_paid_project_only_downloads_the_purchased_revision(): void
+    {
+        Http::preventStrayRequests();
+        $payload = $this->payload();
+        $project = $this->postJson('/api/projects', $payload)->assertCreated()->json('id');
+        $url = '/api/projects/'.$project;
+        $this->putJson($url, $payload + ['revision' => 1])->assertOk();
+        $snapshot = $payload['book'];
+        $snapshot['title'] = 'Purchased edition';
+        $invoice = Invoice::create(['id' => (string) Str::uuid(), 'project_id' => $project,
+            'account_no' => 'PAIDTEST', 'status' => 'paid', 'revision' => 1,
+            'snapshot' => $snapshot, 'expires_at' => now()->subDay()]);
+
+        $this->getJson($url)->assertOk()->assertJsonPath('book.title', 'Purchased edition')
+            ->assertJsonStructure(['download']);
+        $this->putJson($url, $payload + ['revision' => 2])->assertStatus(409);
+        $this->deleteJson($url)->assertStatus(409);
+        $this->postJson($url.'/promo', ['code' => 'FREE100'])->assertStatus(409);
+        $this->postJson($url.'/invoices')->assertOk()->assertJsonPath('id', $invoice->id);
+        $this->assertDatabaseCount('invoices', 1);
+        Http::assertNothingSent();
+    }
+
     public function test_project_roundtrip_conflict_and_deletion(): void
     {
         $created = $this->postJson('/api/projects', $this->payload())->assertCreated()->json();
@@ -109,6 +160,22 @@ class WishbookTest extends TestCase
         $this->postJson($projects[3].'/invoices')->assertOk();
         \App\Models\PromoCode::query()->update(['expires_at' => now()->subDay()]);
         $this->postJson($projects[2].'/promo', ['code' => 'NEWYEAR2027'])->assertStatus(422);
+    }
+
+    public function test_free_download_needs_no_invoice_or_payment_configuration(): void
+    {
+        Http::preventStrayRequests();
+        config(['expresspay.token' => null, 'expresspay.secret' => null]);
+        $base = '/api/projects/'.$this->postJson('/api/projects', $this->payload())->json('id');
+        $this->postJson($base.'/promo', ['code' => 'free100'])->assertOk()->assertJsonPath('amount_minor', 0);
+        $grant = $this->postJson($base.'/invoices')->assertOk()->assertJsonPath('status', 'free')->json();
+        $this->postJson($base.'/invoices')->assertOk()->assertJsonPath('id', $grant['id']);
+        $this->assertDatabaseCount('invoices', 0);
+        $this->assertDatabaseCount('free_downloads', 1);
+        $this->getJson('/api/free-render/'.$grant['id'])->assertForbidden();
+        $url = URL::temporarySignedRoute('free.render', now()->addMinute(), ['grant' => $grant['id']], false);
+        $this->getJson($url)->assertOk()->assertJsonPath('book.title', 'Тест');
+        Http::assertNothingSent();
     }
 
     public function test_discounted_invoice_is_updated_and_redeemed_once(): void
