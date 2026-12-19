@@ -5,7 +5,7 @@ export const metadata = { title: "Отзывы · Мастер желаний" }
 
 export default function Page() {
   return <><div className="project-landing"><PublicHeader current="/reviews" />
-    <main className="info-page"><h1>Примеры отзывов</h1>
+    <main className="info-page"><h1>Отзывы клиентов</h1>
       <div className="review-grid">
         {[
           ["Дарья", "17.12.2026", "Бабушка вытянула чек «Научить меня печь твой пирог». В итоге подарок достался нам обеим: ей — день вместе, мне — рецепт в её почерке.", "#f5dce5"],
