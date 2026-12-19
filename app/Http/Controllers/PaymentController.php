@@ -130,7 +130,12 @@ class PaymentController extends Controller
     private function exportPdf(string $url, string $id, string $projectId, bool $free = false)
     {
         $query = parse_url($url, PHP_URL_QUERY);
-        $target = rtrim(config('pdf.render_origin'), '/').'/?render_invoice='.$id.($free ? '&free=1' : '').'&'.$query;
+        $origin = (string) config('pdf.render_origin');
+        if (!filter_var($origin, FILTER_VALIDATE_URL) || !in_array(parse_url($origin, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            logger()->warning('PDF render failed', ['stage' => 'render-origin']);
+            abort(503, 'Не удалось сформировать PDF. Повторите скачивание позже.');
+        }
+        $target = rtrim($origin, '/').'/?render_invoice='.$id.($free ? '&free=1' : '').'&'.$query;
         $path = storage_path('app/private/'.Str::uuid().'.pdf');
         $process = new Process([config('pdf.node_path'), base_path('scripts/export-pdf.mjs')], base_path());
         $process->setTimeout(60);
@@ -138,7 +143,14 @@ class PaymentController extends Controller
         try {
             $process->mustRun();
         } catch (Throwable $e) {
-            logger()->warning('PDF render failed', ['error' => get_class($e)]);
+            // Process output may include a signed URL. Keep only the renderer's stage code.
+            $output = $process->isStarted() ? $process->getErrorOutput() : '';
+            preg_match('/^PDF_STAGE=([a-z0-9-]+)\r?$/m', $output, $match);
+            logger()->warning('PDF render failed', [
+                'stage' => $match[1] ?? 'node-process',
+                'error' => get_class($e),
+                'exit_code' => $process->getExitCode(),
+            ]);
             @unlink($path);
             abort(503, 'Не удалось сформировать PDF. Повторите скачивание позже.');
         }
