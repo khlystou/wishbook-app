@@ -12,6 +12,9 @@ const router = path.join(backend, "vendor/laravel/framework/src/Illuminate/Found
 const children = [8000, 8001].map((port) => spawn(php, [
   "-d", "sys_temp_dir=" + temporary, "-S", "127.0.0.1:" + port, router,
 ], { cwd: path.join(backend, "public"), stdio: "inherit" }));
+children.push(spawn(php, [
+  "-d", "sys_temp_dir=" + temporary, "artisan", "queue:work", "database", "--queue=pdf", "--timeout=90", "--tries=2",
+], { cwd: backend, stdio: "inherit" }));
 const stop = () => children.forEach((child) => child.kill());
 for (const child of children) {
   child.on("error", (error) => { console.error(error.message); stop(); process.exitCode = 1; });

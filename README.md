@@ -60,6 +60,8 @@ $ACTIVATE_RELEASE()
 $RESTART_QUEUES()
 ```
 
+Для PDF в Forge добавьте **Queues → New Worker**: PHP 8.5, соединение database, очередь pdf, 1 процесс, Timeout 90, Tries 2. Воркер запускается от forge из current. В Environment задайте QUEUE_CONNECTION=database, DB_QUEUE_RETRY_AFTER=120 и CHROME_PATH=/usr/bin/google-chrome. Результаты хранятся в общем storage/app/private/pdf-exports. PHP-FPM отдаёт готовые файлы, Chrome запускается воркером. Локальный npm run dev запускает воркер автоматически.
+
 ## Проверки
 
 ```bash

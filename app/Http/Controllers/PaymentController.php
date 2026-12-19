@@ -13,7 +13,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Throwable;
-use Symfony\Component\Process\Process;
+use App\Jobs\GeneratePdf;
+use App\Models\PdfExport;
+use Illuminate\Support\Facades\Bus;
 
 class PaymentController extends Controller
 {
@@ -112,14 +114,12 @@ class PaymentController extends Controller
     public function download(Invoice $invoice)
     {
         abort_unless($invoice->status === 'paid', 403);
-        $url = URL::temporarySignedRoute('invoice.render', now()->addMinutes(2), ['invoice' => $invoice->id], false);
-        return $this->exportPdf($url, $invoice->id, $invoice->project_id);
+        return $this->downloadExport($invoice->id, $invoice->project_id, false);
     }
 
     public function freeDownload(FreeDownload $grant)
     {
-        $url = URL::temporarySignedRoute('free.render', now()->addMinutes(2), ['grant' => $grant->id], false);
-        return $this->exportPdf($url, $grant->id, $grant->project_id, true);
+        return $this->downloadExport($grant->id, $grant->project_id, true);
     }
 
     public function freeRender(FreeDownload $grant)
@@ -127,34 +127,29 @@ class PaymentController extends Controller
         return response()->json(['book' => $grant->snapshot])->header('Cache-Control', 'no-store');
     }
 
-    private function exportPdf(string $url, string $id, string $projectId, bool $free = false)
+    private function downloadExport(string $id, string $projectId, bool $free)
     {
-        $query = parse_url($url, PHP_URL_QUERY);
-        $origin = (string) config('pdf.render_origin');
-        if (!filter_var($origin, FILTER_VALIDATE_URL) || !in_array(parse_url($origin, PHP_URL_SCHEME), ['http', 'https'], true)) {
-            logger()->warning('PDF render failed', ['stage' => 'render-origin']);
-            abort(503, 'Не удалось сформировать PDF. Повторите скачивание позже.');
+        $key = ($free ? 'free-' : 'paid-').$id;
+        $export = DB::transaction(function () use ($id, $free, $key) {
+            PdfExport::insertOrIgnore(['id' => $key, 'status' => 'new', 'created_at' => now(), 'updated_at' => now()]);
+            $export = PdfExport::lockForUpdate()->findOrFail($key);
+            // Polling never starts a new attempt after a terminal failure.
+            if ($export->status === 'failed' && request()->header('X-Pdf-Poll') === '1') return $export;
+            if (in_array($export->status, ['new', 'failed'], true)
+                || ($export->status === 'ready' && !is_file(PdfExport::path($key)))) {
+                $export->update(['status' => 'pending']);
+                Bus::dispatch((new GeneratePdf($id, $free))->onConnection('database')->onQueue('pdf'));
+            }
+            return $export;
+        });
+
+        if ($export->status === 'failed') {
+            abort(503, 'Не удалось сформировать PDF. Попробуйте ещё раз.');
         }
-        $target = rtrim($origin, '/').'/?render_invoice='.$id.($free ? '&free=1' : '').'&'.$query;
-        $path = storage_path('app/private/'.Str::uuid().'.pdf');
-        $process = new Process([config('pdf.node_path'), base_path('scripts/export-pdf.mjs')], base_path());
-        $process->setTimeout(60);
-        $process->setInput(json_encode(['url' => $target, 'path' => $path, 'executablePath' => config('pdf.chrome_path')]));
-        try {
-            $process->mustRun();
-        } catch (Throwable $e) {
-            // Process output may include a signed URL. Keep only the renderer's stage code.
-            $output = $process->isStarted() ? $process->getErrorOutput() : '';
-            preg_match('/^PDF_STAGE=([a-z0-9-]+)\r?$/m', $output, $match);
-            logger()->warning('PDF render failed', [
-                'stage' => $match[1] ?? 'node-process',
-                'error' => get_class($e),
-                'exit_code' => $process->getExitCode(),
-            ]);
-            @unlink($path);
-            abort(503, 'Не удалось сформировать PDF. Повторите скачивание позже.');
-        }
-        return response()->download($path, 'wishbook-'.$projectId.'.pdf')->deleteFileAfterSend();
+
+        return $export->status === 'ready'
+            ? response()->download(PdfExport::path($key), 'wishbook-'.$projectId.'.pdf', ['Cache-Control' => 'private, no-store'])
+            : response()->json(['status' => 'pending'], 202, ['Cache-Control' => 'no-store', 'Retry-After' => '2']);
     }
 
     public function render(Invoice $invoice)

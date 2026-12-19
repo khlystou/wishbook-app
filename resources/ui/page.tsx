@@ -755,10 +755,19 @@ export default function Home() {
         ? (await api("/api/projects/" + projectId)).download
         : invoice?.download;
       if (!url) throw new Error("Не удалось получить ссылку на PDF.");
-      const response = await fetch(url, {
-        headers: { Accept: "application/pdf, application/json" },
-        signal: AbortSignal.timeout(90000),
+      const deadline = performance.now() + 180000;
+      const fetchPdf = (poll = false) => fetch(url, {
+        headers: { Accept: "application/pdf, application/json", ...(poll ? { "X-Pdf-Poll": "1" } : {}) },
+        signal: AbortSignal.timeout(30000),
       });
+      let response = await fetchPdf();
+      while (response.status === 202) {
+        if (performance.now() >= deadline) {
+          throw new Error("PDF ещё готовится. Нажмите «Скачать PDF» чуть позже.");
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+        response = await fetchPdf(true);
+      }
       if (response.status === 403) {
         throw new Error("Ссылка на PDF больше не действует. Закройте окно и откройте скачивание снова.");
       }

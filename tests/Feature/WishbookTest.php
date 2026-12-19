@@ -48,6 +48,26 @@ class WishbookTest extends TestCase
         }
     }
 
+    public function test_pdf_download_queues_once_and_retry_requires_an_explicit_request(): void
+    {
+        \Illuminate\Support\Facades\Bus::fake();
+        $base = '/api/projects/'.$this->postJson('/api/projects', $this->payload())->json('id');
+        $this->postJson($base.'/promo', ['code' => 'FREE100'])->assertOk();
+        $grant = $this->postJson($base.'/invoices')->assertOk()->json();
+        $url = $grant['download'];
+        $this->getJson('/api/free-downloads/'.$grant['id'])->assertForbidden();
+        $this->getJson($url)->assertAccepted();
+        $this->getJson($url, ['X-Pdf-Poll' => '1'])->assertAccepted();
+        \Illuminate\Support\Facades\Bus::assertDispatchedTimes(\App\Jobs\GeneratePdf::class, 1);
+
+        $job = new \App\Jobs\GeneratePdf($grant['id'], true);
+        $job->failed(null);
+        $this->getJson($url, ['X-Pdf-Poll' => '1'])->assertStatus(503);
+        \Illuminate\Support\Facades\Bus::assertDispatchedTimes(\App\Jobs\GeneratePdf::class, 1);
+        $this->getJson($url)->assertAccepted();
+        \Illuminate\Support\Facades\Bus::assertDispatchedTimes(\App\Jobs\GeneratePdf::class, 2);
+    }
+
     public function test_paid_project_only_downloads_the_purchased_revision(): void
     {
         Http::preventStrayRequests();
