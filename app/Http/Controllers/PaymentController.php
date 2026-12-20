@@ -136,6 +136,12 @@ class PaymentController extends Controller
             PdfExport::insertOrIgnore(['id' => $key, 'status' => 'new', 'created_at' => now(), 'updated_at' => now()]);
             $export = PdfExport::lockForUpdate()->findOrFail($key);
             $databaseQueue = Queue::connection('database');
+            $path = PdfExport::path($key);
+            clearstatcache(true, $path);
+            if ($export->status === 'ready' && !is_readable($path)) {
+                logger()->warning('PDF ready but file unavailable to web', ['export' => $key, 'release' => basename(base_path())]);
+                $export->update(['status' => 'failed']);
+            }
             if ($export->status === 'pending') {
                 $queueConfig = config('queue.connections.database');
                 $jobMissing = $export->queue_job_id !== null
@@ -144,16 +150,17 @@ class PaymentController extends Controller
                     : $export->updated_at->lte(now()->subMinutes(5));
 
                 if ($jobMissing) {
+                    logger()->warning('PDF queue job missing', ['export' => $key, 'job' => $export->queue_job_id]);
                     $export->update(['status' => 'failed', 'queue_job_id' => null]);
                 }
             }
 
             // Polling never starts a new attempt after a terminal failure.
             if ($export->status === 'failed' && request()->header('X-Pdf-Poll') === '1') return $export;
-            if (in_array($export->status, ['new', 'failed'], true)
-                || ($export->status === 'ready' && !is_file(PdfExport::path($key)))) {
+            if (in_array($export->status, ['new', 'failed'], true)) {
                 $jobId = $databaseQueue->pushOn('pdf', new GeneratePdf($id, $free));
                 $export->update(['status' => 'pending', 'queue_job_id' => $jobId]);
+                logger()->info('PDF job enqueued', ['export' => $key, 'job' => $jobId]);
             }
             return $export;
         });

@@ -21,6 +21,7 @@ class GeneratePdf implements ShouldQueue
 
     public int $timeout = 80;
     public int $tries = 2;
+    public bool $failOnTimeout = true;
 
     public function __construct(public string $id, public bool $free) {}
 
@@ -28,14 +29,18 @@ class GeneratePdf implements ShouldQueue
     {
         $key = $this->key();
         $path = PdfExport::path($key);
-        if (!PdfExport::whereKey($key)->exists()) return;
+        if (!PdfExport::whereKey($key)->exists()) {
+            logger()->warning('PDF job skipped: export record missing', ['export' => $key, 'release' => basename(base_path())]);
+            return;
+        }
+        logger()->info('PDF job started', ['export' => $key, 'release' => basename(base_path())]);
         if (is_file($path)) {
             PdfExport::whereKey($key)->update(['status' => 'ready']);
             return;
         }
 
         if ($this->free) {
-            if (!FreeDownload::find($this->id)) return;
+            FreeDownload::findOrFail($this->id);
         } else {
             Invoice::whereKey($this->id)->where('status', 'paid')->firstOrFail();
         }
@@ -64,12 +69,14 @@ class GeneratePdf implements ShouldQueue
                 if (!$export) return;
                 if (!rename($temporary, $path)) throw new RuntimeException('Could not publish PDF.');
                 $export->update(['status' => 'ready']);
+                logger()->info('PDF job published', ['export' => $key, 'bytes' => filesize($path)]);
             });
         } catch (Throwable $exception) {
             $output = $process->isStarted() ? $process->getErrorOutput() : '';
             preg_match('/^PDF_STAGE=([a-z0-9-]+)\r?$/m', $output, $match);
             $stage = $match[1] ?? 'node-process';
             // Avoid storing the process input or signed URL in queue failure logs.
+            logger()->warning('PDF job render failed', ['export' => $key, 'stage' => $stage]);
             throw new RuntimeException('PDF render failed: '.$stage.'.');
         } finally {
             if (is_file($temporary)) File::delete($temporary);
@@ -79,6 +86,7 @@ class GeneratePdf implements ShouldQueue
     public function failed(?Throwable $exception): void
     {
         PdfExport::whereKey($this->key())->where('status', 'pending')->update(['status' => 'failed']);
+        logger()->warning('PDF job failed', ['export' => $this->key(), 'error' => $exception ? $exception::class : null]);
     }
 
     private function key(): string
