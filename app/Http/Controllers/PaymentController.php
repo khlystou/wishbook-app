@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 use Throwable;
 use App\Jobs\GeneratePdf;
 use App\Models\PdfExport;
-use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Queue;
 
 class PaymentController extends Controller
 {
@@ -135,12 +135,25 @@ class PaymentController extends Controller
             if ($free) FreeDownload::findOrFail($id);
             PdfExport::insertOrIgnore(['id' => $key, 'status' => 'new', 'created_at' => now(), 'updated_at' => now()]);
             $export = PdfExport::lockForUpdate()->findOrFail($key);
+            $databaseQueue = Queue::connection('database');
+            if ($export->status === 'pending') {
+                $queueConfig = config('queue.connections.database');
+                $jobMissing = $export->queue_job_id !== null
+                    ? !DB::connection($queueConfig['connection'])->table($queueConfig['table'])
+                        ->where('id', $export->queue_job_id)->where('queue', 'pdf')->exists()
+                    : $export->updated_at->lte(now()->subMinutes(5));
+
+                if ($jobMissing) {
+                    $export->update(['status' => 'failed', 'queue_job_id' => null]);
+                }
+            }
+
             // Polling never starts a new attempt after a terminal failure.
             if ($export->status === 'failed' && request()->header('X-Pdf-Poll') === '1') return $export;
             if (in_array($export->status, ['new', 'failed'], true)
                 || ($export->status === 'ready' && !is_file(PdfExport::path($key)))) {
-                $export->update(['status' => 'pending']);
-                Bus::dispatch((new GeneratePdf($id, $free))->onConnection('database')->onQueue('pdf'));
+                $jobId = $databaseQueue->pushOn('pdf', new GeneratePdf($id, $free));
+                $export->update(['status' => 'pending', 'queue_job_id' => $jobId]);
             }
             return $export;
         });
