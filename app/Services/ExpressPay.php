@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\PromoCode;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -33,12 +35,13 @@ class ExpressPay
 
     public function create(Invoice $invoice): string
     {
+        $promoCode = $invoice->promo_code_id ? PromoCode::find($invoice->promo_code_id)?->code : null;
         $params = [
             'AccountNo' => $invoice->account_no,
             'Amount' => number_format($invoice->amount_minor / 100, 2, ',', ''),
             'Currency' => '933',
             'LifeTime' => '86400',
-            'Info' => 'Книжка желаний',
+            'Info' => $this->purpose($invoice, $promoCode),
             'IsNameEditable' => '0',
             'IsAddressEditable' => '0',
             'IsAmountEditable' => '0',
@@ -55,14 +58,21 @@ class ExpressPay
         return (string) $result['InvoiceNo'];
     }
 
-    public function updateAmount(Invoice $invoice, int $minor): void
+    public function updateAmount(Invoice $invoice, int $minor, string $promoCode): void
     {
         $params = ['InvoiceId' => $invoice->provider_id, 'Amount' => number_format($minor / 100, 2, ',', ''),
             'Currency' => '933', 'Expiration' => $invoice->expires_at->timezone('Europe/Minsk')->format('YmdHi'),
-            'Info' => 'Книжка желаний', 'IsNameEditable' => '0', 'IsAddressEditable' => '0', 'IsAmountEditable' => '0'];
+            'Info' => $this->purpose($invoice, $promoCode), 'IsNameEditable' => '0', 'IsAddressEditable' => '0', 'IsAmountEditable' => '0'];
         $this->request('PUT', 'invoices', $params, ['Token','InvoiceId','Amount','Currency','Expiration','Info',
             'Surname','FirstName','Patronymic','City','Street','House','Building','Apartment','IsNameEditable',
             'IsAddressEditable','IsAmountEditable','EmailNotification']);
+    }
+
+    private function purpose(Invoice $invoice, ?string $promoCode): string
+    {
+        $purpose = 'Книжка желаний: '.Str::afterLast($invoice->project_id, '-');
+
+        return $promoCode ? $purpose."\r\nПромокод: ".$promoCode : $purpose;
     }
 
     public function find(Invoice $invoice): ?string

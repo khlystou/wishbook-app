@@ -35,7 +35,7 @@ class PaymentController extends Controller
                     409, 'Проверьте статус выставленного счёта.');
                 abort_unless($provider->status($invoice) === 1, 409, 'Статус счёта изменился. Проверьте оплату.');
                 if ($invoice->promo_code_id != $promo->id) {
-                    $provider->updateAmount($invoice, $promo->amount());
+                    $provider->updateAmount($invoice, $promo->amount(), $promo->code);
                     $invoice->update(['promo_code_id' => $promo->id, 'amount_minor' => $promo->amount()]);
                 }
             }

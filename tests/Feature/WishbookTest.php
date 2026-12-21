@@ -225,6 +225,7 @@ class WishbookTest extends TestCase
             if (str_contains($request->url(), 'qrcode')) return Http::response(['QrCodeBody' => base64_encode('test')]);
             if (str_contains($request->url(), '/status')) return Http::response(['Status' => 5]);
             $this->assertSame('5,53', $request['Amount']);
+            $this->assertMatchesRegularExpression('/^Книжка желаний: [0-9a-f]{12}\r\nПромокод: NEWYEAR2027$/uD', $request['Info']);
             return Http::response(['InvoiceNo' => ++$number]);
         });
         $projects = [];
@@ -266,6 +267,7 @@ class WishbookTest extends TestCase
         Http::fake(function ($request) use (&$status) {
             if ($request->method() === 'PUT') {
                 $this->assertSame('5,53', $request['Amount']);
+                $this->assertMatchesRegularExpression('/^Книжка желаний: [0-9a-f]{12}\r\nПромокод: NEWYEAR2027$/uD', $request['Info']);
                 $this->assertSame('123', (string) $request['InvoiceId']);
                 return Http::response(['Success' => true]);
             }
@@ -304,6 +306,8 @@ class WishbookTest extends TestCase
         $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()->assertJsonPath('id', $invoice['id']);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertSame('45771-1-'.Invoice::findOrFail($invoice['id'])->account_no, $invoice['personal_account']);
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && $request['Info'] === 'Книжка желаний: '.Str::afterLast($id, '-'));
         Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '7,90' && ($request['IsAmountEditable'] ?? null) === '0');
         Http::assertSent(fn ($request) => ($request['PaymentMethodId'] ?? null) === '2');
         $this->getJson('/api/projects/'.$id.'/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('status', 'paid');
