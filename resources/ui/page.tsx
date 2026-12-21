@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   BookOpen,
   Cake,
   CarFront,
@@ -28,14 +29,15 @@ import {
   Trash2,
   Utensils,
   X,
+  WandSparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 type Art = "sparkles" | "gift" | "gamepad" | "burger" | "dice" | "heart" | "shopping" | "cake" | "movie" | "car" | "hotwheels";
 const DEFAULT_ICON_LAYOUT = { x: 0, y: 0, size: 100 };
 type IconLayout = typeof DEFAULT_ICON_LAYOUT;
-type Wish = { text: string; palette: number; art: Art; image?: string; iconLayout?: IconLayout };
-type Template = "classic" | "frame" | "minimal" | "ticket" | "ribbon" | "newyear" | "birthday";
+type Wish = { text: string; palette: number; art: Art; image?: string; iconLayout?: IconLayout; imageBackground?: { enabled: boolean; color: string; opacity: number } };
+type Template = "classic" | "frame" | "minimal" | "ticket" | "ribbon" | "newyear" | "birthday" | "magic" | "antique";
 type Pattern = "confetti" | "dots" | "waves" | "plain" | "snowflakes" | "color-dots" | "stars" | "hearts";
 const PRINT_FORMATS = {
   "9x13": { label: "9 × 13 см", width: 130, height: 90 },
@@ -138,8 +140,92 @@ const INITIAL: Book = {
   wishes: EXAMPLE_WISHES,
 };
 
+type ProjectTheme = {
+  name: string;
+  group: "Для кого" | "По какому поводу";
+  title: string;
+  coverTitle: string;
+  template: Template;
+  pattern: Pattern;
+  colors: [string, string, string];
+  wishes: [string, Art][];
+};
+
+const MAGIC_COLORS: ProjectTheme["colors"] = ["#f3e4bc", "#512b49", "#372637"];
+const ANTIQUE_COLORS: ProjectTheme["colors"] = ["#f4e5c9", "#674330", "#3e2c22"];
+
+function templateColors(template?: Template) {
+  const colors = template === "magic" ? MAGIC_COLORS : template === "antique" ? ANTIQUE_COLORS : null;
+  return colors ? { backgroundColor: colors[0], accentColor: colors[1], textColor: colors[2] } : {};
+}
+
+const PROJECT_THEMES: ProjectTheme[] = [
+  { name: "Для мальчика", group: "Для кого", title: "Книжка приключений", coverTitle: "Вперёд, за приключениями!",
+    template: "ticket", pattern: "stars", colors: ["#d9eaff", "#2664a0", "#253456"],
+    wishes: [["Выбрать семейную настолку", "dice"], ["Получить 30 дополнительных минут за игрой", "gamepad"],
+      ["Устроить гонки машинок", "car"], ["Выбрать фастфуд на ужин", "burger"],
+      ["Построить что угодно из LEGO вместе", "gift"], ["Отправиться на прогулку по своему маршруту", "sparkles"]] },
+  { name: "Для девочки", group: "Для кого", title: "Книжка открытий", coverTitle: "Время удивительных открытий",
+    template: "ribbon", pattern: "color-dots", colors: ["#eee0ff", "#75479d", "#38254f"],
+    wishes: [["Выбрать семейный фильм", "movie"], ["Устроить вечер с подругой", "heart"],
+      ["Испечь десерт вместе", "cake"], ["Придумать квест для всей семьи", "dice"],
+      ["Выбрать небольшой подарок", "gift"], ["Отправиться на фотоохоту в парк", "sparkles"]] },
+  { name: "Для любимого", group: "Для кого", title: "Для нас двоих", coverTitle: "Наши маленькие приключения",
+    template: "ticket", pattern: "waves", colors: ["#f5e5cb", "#28475d", "#253456"],
+    wishes: [["Завтрак с любимым блюдом", "burger"], ["Свидание по твоему сценарию", "heart"],
+      ["Вечер с фильмом на твой выбор", "movie"], ["Ужин, который я приготовлю", "burger"],
+      ["Поездка в место, где мы ещё не были", "car"], ["Повтор нашего любимого свидания", "heart"]] },
+  { name: "Для любимой", group: "Для кого", title: "Маленькие радости для тебя", coverTitle: "Любимой",
+    template: "frame", pattern: "hearts", colors: ["#fae5ea", "#963c57", "#562636"],
+    wishes: [["Кофе и завтрак в постель", "cake"], ["Вечер без домашних дел", "sparkles"],
+      ["Прогулка с кофе и десертом", "cake"], ["Свидание, которое я организую", "heart"],
+      ["Любимые цветы в обычный день", "gift"], ["День, когда всё идёт по твоему плану", "sparkles"]] },
+  { name: "Для всей семьи", group: "Для кого", title: "Время вместе", coverTitle: "Семейная книжка желаний",
+    template: "classic", pattern: "dots", colors: ["#e7edd5", "#486641", "#314939"],
+    wishes: [["Пикник всей семьёй", "burger"], ["Домашний кинотеатр с попкорном", "movie"],
+      ["Вечер настольных игр", "dice"], ["Пицца своими руками", "burger"],
+      ["Семейная прогулка без телефонов", "heart"], ["Повтор любимого семейного дня", "sparkles"]] },
+  { name: "Новый год", group: "По какому поводу", title: "Зимние желания", coverTitle: "С Новым годом!",
+    template: "newyear", pattern: "snowflakes", colors: ["#dcece5", "#285848", "#254636"],
+    wishes: [["Какао и зимний фильм", "movie"], ["Прогулка за новогодними огнями", "sparkles"],
+      ["Испечь и украсить печенье", "cake"], ["Выбрать ёлочную игрушку", "gift"],
+      ["Поход на каток или снежную прогулку", "sparkles"], ["Завтрак в пижаме всей семьёй", "burger"]] },
+  { name: "День рождения", group: "По какому поводу", title: "Сегодня твой день", coverTitle: "С днём рождения!",
+    template: "birthday", pattern: "confetti", colors: ["#fff2cd", "#ad4671", "#502242"],
+    wishes: [["Выбрать праздничный завтрак", "burger"], ["Заказать любимый десерт", "cake"],
+      ["Выбрать музыку на праздник", "sparkles"], ["Устроить игру для гостей", "dice"],
+      ["Отправиться на прогулку или в кино", "movie"], ["Продлить праздник ещё на один вечер", "gift"]] },
+  { name: "Без повода", group: "По какому поводу", title: "Просто так", coverTitle: "Книжка маленьких радостей",
+    template: "minimal", pattern: "waves", colors: ["#f9ebdd", "#ad513d", "#3f394f"],
+    wishes: [["Принести любимый напиток", "burger"], ["Позвать на прогулку", "sparkles"],
+      ["Приготовить ужин вместе", "burger"], ["Угостить любимой сладостью", "cake"],
+      ["Помочь с делом, которое давно откладывалось", "heart"], ["Устроить вечер по твоему выбору", "gift"]] },
+  { name: "Школа магии", group: "По какому поводу", title: "Тайны школы магии", coverTitle: "Книга заклинаний",
+    template: "magic", pattern: "stars", colors: MAGIC_COLORS,
+    wishes: [["Получить письмо с приглашением в школу магии", "gift"], ["Устроить вечер волшебного кино", "movie"],
+      ["Сварить зелье из любимых ягод", "burger"], ["Найти тайник по карте звёзд", "sparkles"],
+      ["Сыграть в настолку при свете фонариков", "dice"], ["Испечь печенье в форме звёзд", "cake"]] },
+  { name: "Старинная книга", group: "По какому поводу", title: "Том заветных желаний", coverTitle: "Книга маленьких чудес",
+    template: "antique", pattern: "plain", colors: ANTIQUE_COLORS,
+    wishes: [["Выбрать книгу и почитать её вместе", "heart"], ["Устроить чаепитие с домашним пирогом", "cake"],
+      ["Написать друг другу письма от руки", "gift"], ["Отправиться на прогулку по старому городу", "sparkles"],
+      ["Пересмотреть любимый фильм", "movie"], ["Устроить вечер настольных игр", "dice"]] },
+];
+
+function themeDraft(theme?: ProjectTheme): Book {
+  if (!theme) return { ...structuredClone(INITIAL), title: "", count: 1, wishes: [makeWish(0)] };
+
+  const { title, coverTitle, template, pattern, colors, wishes } = theme;
+  const [backgroundColor, accentColor, textColor] = colors;
+  return {
+    ...structuredClone(INITIAL), title, coverTitle, template, pattern, backgroundColor, accentColor, textColor,
+    count: wishes.length,
+    wishes: wishes.map(([text, art]) => ({ text, art, palette: 0 })),
+  };
+}
+
 function makeWish(index: number): Wish {
-  return EXAMPLE_WISHES[index] ?? { text: "", palette: index % PALETTES.length, art: "sparkles" };
+  return { text: "", palette: index % PALETTES.length, art: "sparkles" };
 }
 
 function countTitle(count: number) {
@@ -265,12 +351,18 @@ function PatternArtwork({ pattern, density, seed }: { pattern: Pattern; density:
   );
 }
 
+function imageBackground(wish: Wish | undefined, template: Template | undefined) {
+  return wish?.imageBackground ?? { enabled: template !== "minimal", color: "#ffffff", opacity: 100 };
+}
+
 function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kind: "cover" | "rules" | "wish"; wishIndex?: number; onIconChange?: (layout: IconLayout) => void }) {
   const wish = book.wishes[wishIndex] ?? makeWish(wishIndex);
   const palette = PALETTES[kind === "wish" ? wish.palette : book.coverPalette] ?? PALETTES[0];
-  const appearance = { ...book, ...book.pageAppearance?.[kind === "wish" ? `wish-${wishIndex}` : kind] };
+  const appearance = { ...templateColors(book.template), ...book, ...book.pageAppearance?.[kind === "wish" ? `wish-${wishIndex}` : kind] };
   const accent = appearance.accentColor ?? book.accentColor ?? PALETTES[book.coverPalette]?.accent ?? palette.accent;
   const { width, height } = getPrintFormat(book.printFormat);
+  const backdrop = imageBackground(wish, book.template);
+  const backdropColor = backdrop.enabled ? backdrop.color + Math.round(backdrop.opacity * 255 / 100).toString(16).padStart(2, "0") : "transparent";
   const headline = wish.text.trim() || "Ваше желание";
   return (
     <article
@@ -280,7 +372,7 @@ function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kin
     >
       {appearance.backgroundImage && <img className="card-background" src={appearance.backgroundImage}
         style={{ opacity: (appearance.backgroundOpacity ?? 28) / 100 }} alt="" />}
-      <PatternArtwork pattern={book.pattern ?? "plain"} density={book.patternDensity ?? 36}
+      <PatternArtwork pattern={book.pattern ?? (book.template === "magic" ? "stars" : "plain")} density={book.patternDensity ?? 36}
         seed={book.patternSeed ?? 42} />
       <div className="card-main">
         {kind === "cover" && (
@@ -312,7 +404,7 @@ function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kin
           <>
             <div className="card-pill">ЧЕК ЖЕЛАНИЯ</div>
             <div className={`wish-heading ${headline.length > 63 ? "wish-heading--small" : headline.length > 42 ? "wish-heading--medium" : ""}`}>{headline}</div>
-            <div className="art-oval"><CardArt art={wish.art} accent={accent} image={wish.image} layout={wish.iconLayout} onChange={onIconChange} /></div>
+            <div className="art-oval" style={{ backgroundColor: backdropColor }}><CardArt art={wish.art} accent={accent} image={wish.image} layout={wish.iconLayout} onChange={onIconChange} /></div>
             <div className="wish-footer">
               <span>Действителен до {dateLabel(book.validUntil)}</span>
               <span>Использован: <i /></span>
@@ -322,7 +414,9 @@ function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kin
       </div>
       <aside className="card-stub">
         <div className="stub-top">{kind === "wish" ? "ОТРЫВНОЙ ЧЕК" : kind === "rules" ? "ПРАВИЛА" : "ЖЕЛАНИЯ"}</div>
-        <Star className="stub-star" fill="currentColor" stroke="none" aria-hidden="true" />
+        {book.template === "magic" ? <WandSparkles className="stub-star" aria-hidden="true" />
+          : book.template === "antique" ? <BookMarked className="stub-star" aria-hidden="true" />
+          : <Star className="stub-star" fill="currentColor" stroke="none" aria-hidden="true" />}
         <div className="stub-title">{kind === "wish" ? headline : kind === "rules" ? "Как использовать чеки" : book.title || "Книга желаний"}</div>
         <div className="stub-bottom">{kind === "wish" ? "ПЕРЕДАТЬ ДАРИТЕЛЮ" : kind === "rules" ? "ЧИТАЙ И МЕЧТАЙ" : "СДЕЛАНО С ЛЮБОВЬЮ"}</div>
       </aside>
@@ -491,7 +585,45 @@ const PROMO_SLIDES = [
   "Печать и сохранение PDF",
 ];
 
-function ProjectLanding({ onStart }: { onStart: () => void }) {
+function ProjectThemes({ busy, error, onSelect }: { busy: boolean; error: string; onSelect: (book: Book) => void }) {
+  return <div className="project-landing">
+    <PublicHeader />
+    <main className="theme-picker" aria-busy={busy}>
+      <h1>Выберите тему книжки</h1>
+      <p>Оформление и желания можно изменить в конструкторе.</p>
+      {error && <p className="validation" role="alert">{error}</p>}
+      {busy && <p role="status">Создаём проект…</p>}
+
+      {(["Для кого", "По какому поводу"] as const).map(group => (
+        <section key={group} className="theme-group">
+          <h2>{group}</h2>
+          <div className="theme-grid">
+            {PROJECT_THEMES.filter(theme => theme.group === group).map(theme => {
+              const draft = themeDraft(theme);
+              return <div key={theme.name} className="theme-option">
+                <div className="theme-cover" aria-hidden="true"><BookCard book={draft} kind="cover" /></div>
+                <h3>{theme.name}</h3>
+                <p className="theme-example">{draft.wishes[0].text}</p>
+                <span className="theme-count">{countTitle(draft.count)}</span>
+                <button type="button" className="secondary-button" aria-label={"Выбрать тему: " + theme.name}
+                  disabled={busy} onClick={() => onSelect(draft)}>Выбрать <ArrowRight size={16} aria-hidden="true" /></button>
+              </div>;
+            })}
+          </div>
+        </section>
+      ))}
+      <section className="theme-custom">
+        <div><h2>Свой вариант</h2><p>Пустая карточка для первого желания и стандартная обложка.</p></div>
+        <button type="button" className="primary-button" disabled={busy} onClick={() => onSelect(themeDraft())}>
+          Создать проект <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      </section>
+    </main>
+    <SiteFooter />
+  </div>;
+}
+
+function ProjectLanding() {
   const [slide, setSlide] = useState(0);
   const [autoplay, setAutoplay] = useState(true);
 
@@ -514,7 +646,7 @@ function ProjectLanding({ onStart }: { onStart: () => void }) {
           <p className="eyebrow">ПОДАРОК С ХАРАКТЕРОМ</p>
           <h1>Маленькие чеки для больших радостей</h1>
           <p>Создайте чековую книжку для близкого человека. Придумайте желания, оформите карточки и распечатайте подарок или сохраните его в PDF.</p>
-          <a className="primary-button landing-cta" href="/projects/new" onClick={(event) => { event.preventDefault(); onStart(); }}>
+          <a className="primary-button landing-cta" href="/projects/new">
             Новый проект <ArrowRight size={19} aria-hidden="true" />
           </a>
         </section>
@@ -582,7 +714,8 @@ function AppearanceEditor({ value, onChange, onReset, hasOverrides = false }: {
   );
 }
 
-export default function Home() {
+export default function Home({ priceMinor }: { priceMinor: number }) {
+  const price = (priceMinor / 100).toFixed(2).replace(".", ",");
   const [book, setBook] = useState<Book>(INITIAL);
   const [step, setStep] = useState(0);
   const editorScroll = useRef<HTMLDivElement>(null);
@@ -621,7 +754,7 @@ export default function Home() {
   useEffect(() => { setCopiedAccount(false); }, [invoice?.id]);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const printDialog = useRef<HTMLDialogElement>(null);
-  const startedNewProject = useRef(false);
+
   const revision = useRef(1);
   const savedPayload = useRef("");
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -652,14 +785,6 @@ export default function Home() {
           setLoaded(true);
           setEditorOpen(true);
         } catch { if (active) setValidation("Не удалось загрузить печатную версию."); }
-        return;
-      }
-      if (window.location.pathname === "/projects/new") {
-        if (!startedNewProject.current) {
-          startedNewProject.current = true;
-          await createProject();
-          setLoaded(true);
-        }
         return;
       }
       const match = window.location.pathname.match(/^\/projects\/([a-f0-9-]{36})$/i);
@@ -707,16 +832,16 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [book, step, loaded, projectId]);
 
-  async function createProject() {
+  async function createProject(draft: Book) {
     if (creatingProject) return;
     setCreatingProject(true);
     try {
       await queue.current.catch(() => {});
       setValidation("");
-      const data = await api("/api/projects", { method: "POST", body: JSON.stringify({ book: INITIAL, step: 0 }) });
+      const data = await api("/api/projects", { method: "POST", body: JSON.stringify({ book: draft, step: 0 }) });
       revision.current = data.revision ?? 1;
-      savedPayload.current = JSON.stringify({ book: INITIAL, step: 0 });
-      setPromo(null); setBook(structuredClone(INITIAL)); setStep(0); setInvoice(null);
+      savedPayload.current = JSON.stringify({ book: draft, step: 0 });
+      setPromo(null); setBook(draft); setStep(0); setInvoice(null);
       setProjectId(data.id); setLoaded(true); setEditorOpen(true); setSaveStatus("Сохранено");
       if (window.location.pathname === "/projects/new") window.history.replaceState(null, "", "/projects/" + data.id);
       else window.history.pushState(null, "", "/projects/" + data.id);
@@ -811,6 +936,9 @@ export default function Home() {
   const ready = completed.length === finalStep - 1;
   const isWishStep = currentStep >= 3 && currentStep < finalStep;
   const wishIndex = currentStep - 3;
+  const wishBackdrop = imageBackground(book.wishes[wishIndex], book.template);
+  const updateBackdrop = (patch: Partial<typeof wishBackdrop>) =>
+    updateWish(wishIndex, { imageBackground: { ...wishBackdrop, ...patch } });
   const appearanceKey = currentStep === 1 ? "cover" : currentStep === 2 ? "rules" : `wish-${wishIndex}`;
   const currentAppearance = { ...book, ...book.pageAppearance?.[appearanceKey] };
   const appearanceDefaults: Required<PageAppearance> = {
@@ -819,6 +947,7 @@ export default function Home() {
     textColor: "#253456",
     backgroundImage: "",
     backgroundOpacity: 28,
+    ...templateColors(book.template),
   };
   const hasAppearanceOverrides = (Object.keys(appearanceDefaults) as (keyof PageAppearance)[])
     .some((key) => (currentAppearance[key] ?? appearanceDefaults[key]) !==
@@ -836,6 +965,7 @@ export default function Home() {
     setBook((previous) => ({
       ...previous,
       count,
+      wishes: Array.from({ length: Math.max(count, previous.wishes.length) }, (_, index) => previous.wishes[index] ?? makeWish(index)),
       title: previous.title === countTitle(previous.count) ? countTitle(count) : previous.title,
     }));
   }
@@ -905,7 +1035,10 @@ export default function Home() {
   }
 
   if (!editorOpen) {
-    return <><ProjectLanding onStart={() => { void createProject(); }} />
+    if (window.location.pathname === "/projects/new") {
+      return <ProjectThemes busy={creatingProject} error={validation} onSelect={createProject} />;
+    }
+    return <><ProjectLanding />
       {validation && <p className="validation" role="alert">{validation}</p>}</>;
   }
 
@@ -999,7 +1132,7 @@ export default function Home() {
                     <div className="date-grid">
                       <label className="field">Шаблон
                         <select value={book.template ?? "classic"} onChange={(event) => update("template", event.target.value as Template)}>
-                          <option value="classic">Праздничный</option><option value="frame">В рамке</option><option value="minimal">Минимализм</option><option value="ticket">Билет</option><option value="ribbon">Подарочная лента</option><option value="newyear">Новый год</option><option value="birthday">День рождения</option>
+                          <option value="classic">Праздничный</option><option value="frame">В рамке</option><option value="minimal">Минимализм</option><option value="ticket">Билет</option><option value="ribbon">Подарочная лента</option><option value="newyear">Новый год</option><option value="birthday">День рождения</option><option value="magic">Школа магии</option><option value="antique">Старинная книга</option>
                         </select>
                       </label>
                       <label className="field">Фоновый рисунок
@@ -1020,7 +1153,7 @@ export default function Home() {
                         </div>
                       )}
                     </div>
-                    <AppearanceEditor value={book} onChange={(patch) => setBook((previous) => ({ ...previous, ...patch }))} />
+                    <AppearanceEditor value={{ ...templateColors(book.template), ...book }} onChange={(patch) => setBook((previous) => ({ ...previous, ...patch }))} />
                     <label className="field">Формат бумаги
                       <select value={book.printFormat && Object.hasOwn(PRINT_FORMATS, book.printFormat) ? book.printFormat : "10x15"}
                         onChange={(event) => update("printFormat", event.target.value as PrintFormat)}>
@@ -1065,6 +1198,18 @@ export default function Home() {
                       <div className="art-picker">{ART_OPTIONS.map(({ key, name, Icon }) => <button key={key} type="button" className={`art-choice ${!book.wishes[wishIndex]?.image && (book.wishes[wishIndex]?.art ?? "sparkles") === key ? "is-active" : ""}`} onClick={() => updateWish(wishIndex, { art: key, image: undefined })} aria-pressed={!book.wishes[wishIndex]?.image && (book.wishes[wishIndex]?.art ?? "sparkles") === key}><Icon size={21} strokeWidth={1.7} color={wishAccent} /><span>{name}</span></button>)}</div></div>
                     <ImagePicker key={wishIndex} svgOnly label="Своя иконка (SVG)" image={book.wishes[wishIndex]?.image}
                       onChange={(image) => updateWish(wishIndex, { image, iconLayout: undefined })} />
+                    <fieldset className="wish-backdrop" aria-label="Оформление картинки">
+                      <label className="wish-backdrop-toggle"><input type="checkbox" checked={wishBackdrop.enabled}
+                        onChange={event => updateBackdrop({ enabled: event.target.checked })} /> Фон картинки</label>
+                      {wishBackdrop.enabled && <div className="wish-backdrop-fields">
+                        <label className="field">Цвет фона картинки <input type="color" value={wishBackdrop.color}
+                          onChange={event => updateBackdrop({ color: event.target.value })} /></label>
+                        <label className="field">Прозрачность фона · {100 - wishBackdrop.opacity}%
+                          <input type="range" min={0} max={100} value={100 - wishBackdrop.opacity}
+                            onChange={event => updateBackdrop({ opacity: 100 - Number(event.target.value) })} />
+                        </label>
+                      </div>}
+                    </fieldset>
                     {book.wishes[wishIndex]?.image && (
                       <div className="field">
                         <small>Перетащите иконку или потяните за её правый нижний угол.</small>
@@ -1085,7 +1230,7 @@ export default function Home() {
                     <div className="summary-grid"><div><strong>{book.count + 2}</strong><span>страниц всего</span></div><div><strong>{printFormat.label}</strong><span>формат бумаги</span></div></div>
                     <button type="button" className="print-button" aria-haspopup="dialog"
                       onClick={checkout}>
-                      <Download size={20} /> <span>Скачать проект за {promo ? <><del>6,90</del> {(promo.amount_minor / 100).toFixed(2).replace(".", ",")}</> : "6,90"} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
+                      <Download size={20} /> <span>Скачать проект за {promo ? <><del>{price}</del> {(promo.amount_minor / 100).toFixed(2).replace(".", ",")}</> : price} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
                     </button>
                     <button type="button" className="text-button promo-link" onClick={() => {
                       setPromoCode(promo?.code ?? ""); setPromoError(""); promoDialog.current?.showModal();
@@ -1095,7 +1240,7 @@ export default function Home() {
 
                 {currentStep > 0 && currentStep < finalStep && (
                   <div className="editor-inner">
-                    <AppearanceEditor value={currentAppearance} hasOverrides={hasAppearanceOverrides} onChange={(patch) => setBook((previous) => ({
+                    <AppearanceEditor value={{ ...templateColors(book.template), ...currentAppearance }} hasOverrides={hasAppearanceOverrides} onChange={(patch) => setBook((previous) => ({
                       ...previous,
                       pageAppearance: { ...previous.pageAppearance,
                         [appearanceKey]: { ...previous.pageAppearance?.[appearanceKey], ...patch } },

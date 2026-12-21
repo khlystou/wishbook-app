@@ -105,6 +105,7 @@ class WishbookTest extends TestCase
         $payload['book']['backgroundImage'] = $svg;
         $payload['book']['pageAppearance']['wish-0'] = ['backgroundImage' => $svg, 'backgroundOpacity' => 50];
         $payload['book']['wishes'][0]['image'] = $svg;
+        $payload['book']['wishes'][0]['imageBackground'] = ['enabled' => true, 'color' => '#cc8855', 'opacity' => 35];
         $payload['book']['wishes'][0]['iconLayout'] = ['x' => 10, 'y' => -4, 'size' => 120];
         $this->putJson($url, $payload + ['revision' => 1])->assertOk();
         $this->getJson($url)->assertOk()->assertJsonPath('book.backgroundImage', $svg)
@@ -117,7 +118,8 @@ class WishbookTest extends TestCase
         $this->getJson($render)->assertOk()->assertJsonPath('book.backgroundImage', $svg)
             ->assertJsonPath('book.pageAppearance.wish-0.backgroundImage', $svg)
             ->assertJsonPath('book.wishes.0.image', $svg)
-            ->assertJsonPath('book.wishes.0.iconLayout.size', 120);
+            ->assertJsonPath('book.wishes.0.iconLayout.size', 120)
+            ->assertJsonPath('book.wishes.0.imageBackground', ['enabled' => true, 'color' => '#cc8855', 'opacity' => 35]);
 
         $payload['book']['backgroundImage'] = 'https://example.com/background.png';
         $this->putJson($url, $payload + ['revision' => 2])->assertStatus(422);
@@ -222,7 +224,7 @@ class WishbookTest extends TestCase
         Http::fake(function ($request) use (&$number) {
             if (str_contains($request->url(), 'qrcode')) return Http::response(['QrCodeBody' => base64_encode('test')]);
             if (str_contains($request->url(), '/status')) return Http::response(['Status' => 5]);
-            $this->assertSame('4,83', $request['Amount']);
+            $this->assertSame('5,53', $request['Amount']);
             return Http::response(['InvoiceNo' => ++$number]);
         });
         $projects = [];
@@ -263,7 +265,7 @@ class WishbookTest extends TestCase
         $status = 1;
         Http::fake(function ($request) use (&$status) {
             if ($request->method() === 'PUT') {
-                $this->assertSame('4,83', $request['Amount']);
+                $this->assertSame('5,53', $request['Amount']);
                 $this->assertSame('123', (string) $request['InvoiceId']);
                 return Http::response(['Success' => true]);
             }
@@ -275,11 +277,11 @@ class WishbookTest extends TestCase
         $base = '/api/projects/'.$id;
         $invoice = $this->postJson($base.'/invoices')->assertOk()->json('id');
         $this->postJson($base.'/promo', ['code' => 'missing'])->assertStatus(422);
-        $this->postJson($base.'/promo', ['code' => 'newyear2027'])->assertOk()->assertJsonPath('amount_minor', 483);
+        $this->postJson($base.'/promo', ['code' => 'newyear2027'])->assertOk()->assertJsonPath('amount_minor', 553);
         Http::assertSent(fn ($request) => $request->method() === 'PUT');
-        $this->assertDatabaseHas('invoices', ['id' => $invoice, 'amount_minor' => 483, 'promo_redeemed_at' => null]);
+        $this->assertDatabaseHas('invoices', ['id' => $invoice, 'amount_minor' => 553, 'promo_redeemed_at' => null]);
         $status = 3;
-        $this->getJson($base.'/invoices/'.$invoice)->assertOk()->assertJsonPath('amount','4.83');
+        $this->getJson($base.'/invoices/'.$invoice)->assertOk()->assertJsonPath('amount','5.53');
         $first = Invoice::findOrFail($invoice)->promo_redeemed_at;
         $this->assertNotNull($first);
         $this->travel(1)->minute();
@@ -298,11 +300,11 @@ class WishbookTest extends TestCase
         ]);
         $id = $this->postJson('/api/projects', $this->payload())->json('id');
         $invoice = $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()
-            ->assertJsonPath('amount', '6.90')->assertJsonPath('currency', 'BYN')->json();
+            ->assertJsonPath('amount', '7.90')->assertJsonPath('currency', 'BYN')->json();
         $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()->assertJsonPath('id', $invoice['id']);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertSame('45771-1-'.Invoice::findOrFail($invoice['id'])->account_no, $invoice['personal_account']);
-        Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '6,90' && ($request['IsAmountEditable'] ?? null) === '0');
+        Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '7,90' && ($request['IsAmountEditable'] ?? null) === '0');
         Http::assertSent(fn ($request) => ($request['PaymentMethodId'] ?? null) === '2');
         $this->getJson('/api/projects/'.$id.'/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('status', 'paid');
         $paid = Invoice::findOrFail($invoice['id']);

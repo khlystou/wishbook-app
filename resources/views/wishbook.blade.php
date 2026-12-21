@@ -5,7 +5,7 @@
 <meta name="description" content="Создайте чековую книжку желаний для близкого человека и скачайте карточки для печати.">
 <link rel="icon" href="/favicon.svg">
 @vite('resources/ui/main.tsx')
-</head><body class="antialiased"><div id="app" class="site-content" data-page="{{ $page }}"></div>
+</head><body class="antialiased"><div id="app" class="site-content" data-page="{{ $page }}" data-price-minor="{{ config('expresspay.price_minor') }}"></div>
 <script>
   if (!location.pathname.startsWith("/projects/") && !location.search.includes("render_invoice=")) {
   (function(m,e,t,r,i,k,a){

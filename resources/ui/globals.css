@@ -584,3 +584,42 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .paid-project-page h1 { margin:0; font:700 clamp(23px,5vw,30px)/1.15 Georgia,serif; }
 .paid-project-title { margin:16px 0; overflow-wrap:anywhere; }
 .paid-project-page .download-file { width:100%; }
+.theme-picker { max-width:1200px; margin:0 auto; padding:28px clamp(18px,5vw,52px) 56px; }
+.theme-picker h1 { font:700 clamp(34px,5vw,55px)/1.1 Georgia,serif; margin:0 0 12px; }
+.theme-picker > p,.theme-custom p { color:#536580; margin:0 0 16px; }
+.theme-group { margin:28px 0; }
+.theme-group h2,.theme-custom h2 { margin:0 0 12px; font-size:20px; }
+.theme-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:14px; }
+.theme-option { display:flex; flex-direction:column; gap:8px; padding:12px; background:#fff; border:1px solid #ebe1d4; border-radius:15px; }
+.theme-option h3,.theme-option p { margin:0; }
+.theme-cover { margin-bottom:4px; }
+.theme-example { color:#394864; font-size:13px; line-height:1.4; }
+.theme-count { margin-top:auto; font-size:12px; color:#627086; }
+.theme-option .secondary-button { justify-content:space-between; }
+.theme-custom { display:flex; flex-wrap:wrap; gap:12px 24px; justify-content:space-between; align-items:center; padding:18px; border:1px solid #ebe1d4; border-radius:15px; background:#fffdf9; }
+.theme-custom p { margin:0; }
+.theme-picker button:disabled { opacity:.55; cursor:wait; }
+.public-menu-toggle { display:none; }
+@media (max-width: 640px) {
+  .public-header { gap:12px; }
+  .public-menu-toggle { display:grid; place-items:center; width:44px; height:44px; flex:none; border:1px solid #e8dfd2; border-radius:11px; background:#fffdf9; color:var(--ink); cursor:pointer; }
+  .public-header .public-navigation { display:none; flex:0 0 100%; align-items:stretch; flex-direction:column; gap:2px; padding:8px; border:1px solid #e8dfd2; border-radius:12px; background:#fffdf9; }
+  .public-header .public-navigation.is-open { display:flex; }
+  .public-header .public-navigation a { display:block; padding:10px 12px; }
+}
+.template-magic .card-main,.template-antique .card-main { background-image:radial-gradient(ellipse at center,transparent 35%,#87602c20 100%); }
+.template-magic .card-main::before,.template-antique .card-main::before { content:""; position:absolute; inset:2.35cqw; border:.4cqw double var(--card-accent); pointer-events:none; }
+.template-magic .card-main::before { border-radius:3.6cqw 3.6cqw .7cqw .7cqw; }
+.template-magic .card-pill,.template-antique .card-pill { font-family:Georgia,serif; letter-spacing:.1em; }
+.template-magic .stub-star,.template-antique .stub-star { color:#f4d795; }
+.template-magic .card-stub,.template-antique .card-stub { font-family:Georgia,serif; }
+.template-magic .card-stub { background-image:radial-gradient(circle,#f4d79564 10%,transparent 17%); background-size:4.6cqw 4.6cqw; }
+.template-antique .card-stub { background-image:repeating-linear-gradient(90deg,#ffffff12 0 .12cqw,transparent .12cqw 1cqw); }
+.template-antique .card-main::after { content:""; position:absolute; inset:3.2cqw; background:linear-gradient(var(--card-accent),var(--card-accent)) top left,linear-gradient(var(--card-accent),var(--card-accent)) top right,linear-gradient(var(--card-accent),var(--card-accent)) bottom left,linear-gradient(var(--card-accent),var(--card-accent)) bottom right; background-size:1.1cqw 1.1cqw; background-repeat:no-repeat; transform:none; pointer-events:none; }
+.template-antique .art-oval,.template-magic .art-oval { border-radius:.8cqw; }
+.wish-backdrop { min-width:0; margin:0 0 22px; padding:12px; border:1px solid #e8dfd2; border-radius:12px; }
+.wish-backdrop-toggle { display:flex; align-items:center; gap:8px; font-weight:700; cursor:pointer; }
+.wish-backdrop-toggle input,.wish-backdrop-fields input[type="range"] { accent-color:var(--rust); }
+.wish-backdrop-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin-top:12px; }
+.wish-backdrop-fields .field { margin:0; min-width:0; }
+.wish-backdrop-fields input[type="range"] { width:100%; margin-inline:0; }
