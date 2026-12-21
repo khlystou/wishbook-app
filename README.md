@@ -62,6 +62,8 @@ $RESTART_QUEUES()
 
 Для PDF в Forge добавьте **Queues → New Worker**: PHP 8.5, соединение database, очередь pdf, 1 процесс, Timeout 90, Tries 2. Воркер запускается от forge из current. В Environment задайте QUEUE_CONNECTION=database, DB_QUEUE_RETRY_AFTER=120 и CHROME_PATH=/usr/bin/google-chrome. Результаты хранятся в общем storage/app/private/pdf-exports. PHP-FPM отдаёт готовые файлы, Chrome запускается воркером. Локальный npm run dev запускает воркер автоматически.
 
+Если Forge не связывает storage между релизами, задайте в Forge Environment абсолютный путь PDF_EXPORT_DIRECTORY (например, /home/forge/wishbook-app.on-forge.com/shared/pdf-exports). Создайте этот каталог от пользователя сайта, выполните деплой и перезапустите воркер pdf. Каталог должен быть доступен PHP-FPM для чтения и воркеру для записи. Храните его за пределами public.
+
 ## Проверки
 
 ```bash

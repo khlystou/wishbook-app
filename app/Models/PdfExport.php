@@ -12,6 +12,6 @@ class PdfExport extends Model
 
     public static function path(string $key): string
     {
-        return storage_path('app/private/pdf-exports/'.$key.'.pdf');
+        return rtrim(config('pdf.export_directory'), '/\\').DIRECTORY_SEPARATOR.$key.'.pdf';
     }
 }
