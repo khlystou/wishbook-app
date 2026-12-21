@@ -21,23 +21,21 @@ class Project extends Model
         return ['book' => 'array', 'step' => 'integer', 'revision' => 'integer'];
     }
 
-    public function paidInvoice(): ?Invoice
+    public function completedInvoice(): ?Invoice
     {
-        return Invoice::where('project_id', $this->id)->where('status', 'paid')
+        return Invoice::where('project_id', $this->id)->whereIn('status', ['paid', 'free'])
             ->orderByDesc('revision')->latest('updated_at')->first();
     }
 
     public function ensureEditable(): void
     {
-        abort_if($this->paidInvoice(), 409, 'Проект оплачен и доступен только для скачивания.');
+        abort_if($this->completedInvoice(), 409, 'Проект оформлен и доступен только для скачивания.');
     }
 
     public function prunable(): Builder
     {
         return static::query()
             ->where('created_at', '<=', now()->subDay())
-            ->where(fn (Builder $query) => $query->whereNotNull('deleted_at')
-                ->orWhereNotExists(FreeDownload::query()->whereColumn('project_id', 'projects.id')))
             ->whereNotExists(Invoice::query()->whereColumn('project_id', 'projects.id')
                 ->where(fn (Builder $query) => $query
                     ->whereNotIn('status', ['expired', 'cancelled'])
@@ -47,15 +45,12 @@ class Project extends Model
     // Called with the project locked inside a transaction.
     public function removeResources(): void
     {
-        $grants = FreeDownload::where('project_id', $this->id);
         $invoices = Invoice::where('project_id', $this->id)
             ->whereIn('status', ['expired', 'cancelled'])->whereNull('promo_redeemed_at');
 
-        $keys = $grants->pluck('id')->map(fn ($id) => 'free-'.$id)
-            ->merge($invoices->pluck('id')->map(fn ($id) => 'paid-'.$id));
+        $keys = $invoices->pluck('id')->map(fn ($id) => 'paid-'.$id);
 
         PdfExport::whereKey($keys->all())->delete();
-        $grants->delete();
         $invoices->delete();
 
         DB::afterCommit(function () use ($keys) {

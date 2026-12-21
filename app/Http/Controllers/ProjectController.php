@@ -6,7 +6,6 @@ use App\Models\Project;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Support\Facades\URL;
 
 class ProjectController extends Controller
 {
@@ -92,11 +91,11 @@ class ProjectController extends Controller
 
     public function show(Project $project)
     {
-        if ($paid = $project->paidInvoice()) {
+        if ($completed = $project->completedInvoice()) {
             return response()->json([
                 'id' => $project->id,
-                'book' => $paid->snapshot,
-                'download' => URL::temporarySignedRoute('project.download', now()->addMinutes(5), ['invoice' => $paid->id], false),
+                'book' => $completed->snapshot,
+                'download' => $completed->downloadUrl(),
             ])->header('Cache-Control', 'no-store');
         }
 

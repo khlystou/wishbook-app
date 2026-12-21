@@ -2,7 +2,6 @@
 
 namespace App\Jobs;
 
-use App\Models\FreeDownload;
 use App\Models\Invoice;
 use App\Models\PdfExport;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,11 +38,7 @@ class GeneratePdf implements ShouldQueue
             return;
         }
 
-        if ($this->free) {
-            FreeDownload::findOrFail($this->id);
-        } else {
-            Invoice::whereKey($this->id)->where('status', 'paid')->firstOrFail();
-        }
+        Invoice::whereKey($this->id)->where('status', $this->free ? 'free' : 'paid')->firstOrFail();
         $origin = (string) config('pdf.render_origin');
         if (!filter_var($origin, FILTER_VALIDATE_URL) || !in_array(parse_url($origin, PHP_URL_SCHEME), ['http', 'https'], true)) {
             throw new RuntimeException('PDF render failed: render-origin.');

@@ -1058,15 +1058,33 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
     <p className="download-bookmark-note">Добавьте эту страницу проекта в избранное, чтобы вернуться к книжке и снова скачать PDF.</p>
   </>;
 
+  const downloadTicket = <div className="download-ticket">
+          <span className="download-ticket-art" aria-hidden="true"><Gift size={30} /></span>
+          <div><strong>{book.title}</strong><small>PDF для печати · {printFormat.label}</small></div>
+          <span className="download-ticket-stub" aria-hidden="true"><Star size={18} fill="currentColor" /></span>
+        </div>;
+
   if (paidDownload) {
-    return <div className="paid-project-page ym-hide-content">
-      <main className="editor-panel editor-inner">
-        <h1>Ваша книжка готова!</h1>
-        <p className="paid-project-title">{book.title} · {printFormat.label}</p>
-        {downloadAction}
-      </main>
-      <SiteFooter />
-    </div>;
+    return (
+      <div className="paid-project-page ym-hide-content">
+        <header className="topbar">
+          <div className="editor-brand">
+            <a className="home-back" href="/" aria-label="Вернуться на главную"><ArrowLeft size={20} /></a>
+            <div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span>Мастер желаний</div>
+          </div>
+          <div className="topbar-right"><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
+        </header>
+
+        <main className="main-area paid-project-main">
+          <section className="editor-panel paid-project-card">
+            <h1>Ваша книжка готова!</h1>
+            {downloadTicket}
+            <div className="paid-project-actions">{downloadAction}</div>
+          </section>
+        </main>
+        <SiteFooter />
+      </div>
+    );
   }
 
   return (
@@ -1296,6 +1314,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
               method: "POST", body: JSON.stringify({ code: promoCode.trim() }),
             });
             setPromo(quote); setInvoice(null); promoDialog.current?.close();
+            if (quote.download) window.location.reload();
           } catch (error) { setPromoError((error as Error).message); }
           finally { setPromoBusy(false); }
         }}>
@@ -1348,11 +1367,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
 
           </div>
         </>}
-        {(invoice?.status === "paid" || invoice?.status === "free") && <div className="download-ticket">
-          <span className="download-ticket-art" aria-hidden="true"><Gift size={30} /></span>
-          <div><strong>{book.title}</strong><small>PDF для печати · {printFormat.label}</small></div>
-          <span className="download-ticket-stub" aria-hidden="true"><Star size={18} fill="currentColor" /></span>
-        </div>}
+        {(invoice?.status === "paid" || invoice?.status === "free") && downloadTicket}
         <div className="payment-actions" aria-busy={paymentBusy}>
           <div className="payment-action-buttons">
             {(invoice?.status === "paid" || invoice?.status === "free") && invoice.download ?

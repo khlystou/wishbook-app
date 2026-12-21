@@ -122,34 +122,7 @@ class WishbookTest extends TestCase
             ->assertJsonPath('book.wishes.0.imageBackground', ['enabled' => true, 'color' => '#cc8855', 'opacity' => 35]);
 
         $payload['book']['backgroundImage'] = 'https://example.com/background.png';
-        $this->putJson($url, $payload + ['revision' => 2])->assertStatus(422);
-    }
-
-    public function test_deleting_project_removes_free_export_and_its_cached_pdf(): void
-    {
-        \Illuminate\Support\Facades\Bus::fake();
-        $base = '/api/projects/'.$this->postJson('/api/projects', $this->payload())->json('id');
-        $this->postJson($base.'/promo', ['code' => 'FREE100'])->assertOk();
-        $grant = $this->postJson($base.'/invoices')->assertOk()->json();
-        $this->getJson($grant['download'])->assertAccepted();
-        $key = 'free-'.$grant['id'];
-        $path = \App\Models\PdfExport::path($key);
-        $files = \Illuminate\Support\Facades\File::getFacadeRoot();
-        $files->ensureDirectoryExists(dirname($path));
-        $files->put($path, '%PDF-test');
-        $files->put($path.'.partial.tmp', 'partial');
-
-        try {
-            $this->deleteJson($base)->assertNoContent();
-            $this->assertDatabaseMissing('free_downloads', ['id' => $grant['id']]);
-            $this->assertDatabaseMissing('pdf_exports', ['id' => $key]);
-            $this->assertFileDoesNotExist($path);
-            $this->assertFileDoesNotExist($path.'.partial.tmp');
-            $this->getJson($grant['download'])->assertNotFound();
-            (new \App\Jobs\GeneratePdf($grant['id'], true))->handle();
-        } finally {
-            $files->delete([$path, $path.'.partial.tmp']);
-        }
+        $this->postJson('/api/projects', $payload)->assertStatus(422);
     }
 
     public function test_project_roundtrip_conflict_and_deletion(): void
@@ -244,16 +217,20 @@ class WishbookTest extends TestCase
         $this->postJson($projects[2].'/promo', ['code' => 'NEWYEAR2027'])->assertStatus(422);
     }
 
-    public function test_free_download_needs_no_invoice_or_payment_configuration(): void
+    public function test_free_promo_locks_project_without_contacting_payment_provider(): void
     {
         Http::preventStrayRequests();
         config(['expresspay.token' => null, 'expresspay.secret' => null]);
         $base = '/api/projects/'.$this->postJson('/api/projects', $this->payload())->json('id');
-        $this->postJson($base.'/promo', ['code' => 'free100'])->assertOk()->assertJsonPath('amount_minor', 0);
+        $this->postJson($base.'/promo', ['code' => 'free100'])->assertOk()->assertJsonPath('amount_minor', 0)
+            ->assertJsonStructure(['download']);
+        $this->putJson($base, $this->payload() + ['revision' => 1])->assertStatus(409);
+        $this->deleteJson($base)->assertStatus(409);
+        $this->postJson($base.'/promo', ['code' => 'NEWYEAR2027'])->assertStatus(409);
+        $this->getJson($base)->assertOk()->assertJsonStructure(['download']);
         $grant = $this->postJson($base.'/invoices')->assertOk()->assertJsonPath('status', 'free')->json();
         $this->postJson($base.'/invoices')->assertOk()->assertJsonPath('id', $grant['id']);
-        $this->assertDatabaseCount('invoices', 0);
-        $this->assertDatabaseCount('free_downloads', 1);
+        $this->assertDatabaseHas('invoices', ['status' => 'free', 'amount_minor' => 0, 'provider_id' => null]);
         $this->getJson('/api/free-render/'.$grant['id'])->assertForbidden();
         $url = URL::temporarySignedRoute('free.render', now()->addMinute(), ['grant' => $grant['id']], false);
         $this->getJson($url)->assertOk()->assertJsonPath('book.title', 'Тест');
