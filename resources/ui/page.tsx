@@ -1394,7 +1394,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
             } as Record<string, string>)[invoice.status] ?? "Статус счёта ещё не подтверждён. Повторите проверку позже."}</p>}
           </div>
           <span className="payment-provider-logo">
-            <img src="https://express-pay.by/brandbook/logo.png" alt="Сервис «Экспресс Платежи»" width={100} />
+            <img src="/express-pay-logo.png" alt="Сервис «Экспресс Платежи»" width={100} />
           </span>
           </>}
         </div>

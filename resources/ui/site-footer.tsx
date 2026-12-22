@@ -11,7 +11,7 @@ export default function SiteFooter() {
         </div>
         <a className="footer-payment-logo" href="https://express-pay.by/?ref_code=d84bace0e33e"
           target="_blank" rel="noopener noreferrer">
-          <img src="https://express-pay.by/brandbook/logo.png"
+          <img src="/express-pay-logo.png"
             alt="Сервис «Экспресс Платежи»" title="Сервис «Экспресс Платежи»" />
         </a>
       </div>
