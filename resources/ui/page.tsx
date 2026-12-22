@@ -843,8 +843,8 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
       savedPayload.current = JSON.stringify({ book: draft, step: 0 });
       setPromo(null); setBook(draft); setStep(0); setInvoice(null);
       setProjectId(data.id); setLoaded(true); setEditorOpen(true); setSaveStatus("Сохранено");
-      if (window.location.pathname === "/projects/new") window.history.replaceState(null, "", "/projects/" + data.id);
-      else window.history.pushState(null, "", "/projects/" + data.id);
+      // Load the editor as a separate document so the theme picker analytics stay on the public page.
+      window.location.replace("/projects/" + data.id);
     } catch (error) { setValidation((error as Error).message); }
     finally { setCreatingProject(false); }
   }
