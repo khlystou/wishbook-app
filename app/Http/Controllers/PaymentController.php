@@ -75,7 +75,7 @@ class PaymentController extends Controller
         });
         if ($invoice->wasRecentlyCreated && $invoice->status !== 'free') {
             try {
-                $invoice->update(['provider_id' => $provider->create($invoice), 'status' => 'pending']);
+                $invoice->update($provider->create($invoice) + ['status' => 'pending']);
             } catch (Throwable $e) {
                 $invoice->update(['status' => 'unknown']);
                 abort(502, 'Не удалось подтвердить создание счёта. Повторная оплата заблокирована до проверки.');
@@ -118,10 +118,13 @@ class PaymentController extends Controller
 
     private function present(Invoice $invoice, ExpressPay $provider)
     {
+        $pending = $invoice->status === 'pending' && $invoice->expires_at->isFuture();
+
         return response()->json([
             'id' => $invoice->id, 'status' => $invoice->status, 'amount' => number_format($invoice->amount_minor / 100, 2, '.', ''), 'currency' => 'BYN',
             'personal_account' => $invoice->status === 'free' ? null : '45771-1-'.$invoice->account_no,
-            'qr' => $invoice->status === 'pending' ? $provider->qr($invoice) : null,
+            'payment_url' => $pending ? $invoice->payment_url : null,
+            'qr' => $pending ? rescue(fn () => $provider->qr($invoice)) : null,
             'download' => in_array($invoice->status, ['paid', 'free'], true) ? $invoice->downloadUrl() : null,
         ])->header('Cache-Control', 'no-store');
     }

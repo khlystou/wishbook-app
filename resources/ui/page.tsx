@@ -1,5 +1,6 @@
 "use client";
 
+import BynSymbol from "./byn-symbol";
 import PublicHeader from "./public-header";
 import SiteFooter from "./site-footer";
 
@@ -236,7 +237,7 @@ function countTitle(count: number) {
 }
 
 function dateLabel(value: string) {
-  if (!value) return "—";
+  if (!value) return "";
   const parts = value.split("-");
   return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : value;
 }
@@ -337,7 +338,7 @@ function PatternArtwork({ pattern, density, seed }: { pattern: Pattern; density:
         const color = ["#e16d91", "#e7b441", "#58aca4", "#8c79bd"][index % 4];
         return (
           <g key={index} transform={`translate(${x} ${y}) rotate(${angle}) scale(${size})`}
-            fill="none" stroke="currentColor" strokeWidth=".45" opacity=".28">
+            fill="none" stroke="currentColor" strokeWidth=".45">
             {pattern === "snowflakes" ? <path d="M0-2v4M-1.73-1l3.46 2m-3.46 0 3.46-2M-.7-1.6 0-1l.7-.6m-1.4 3.2L0 1l.7.6" /> :
               pattern === "stars" ? <path fill="currentColor" stroke="none" d="m0-2 .6 1.3 1.4.2-1 1 .2 1.5L0 1.3-1.2 2l.2-1.5-1-1 1.4-.2Z" /> :
               pattern === "hearts" ? <path fill="currentColor" stroke="none" d="M0 1.8C-4-.5-1.5-3 0-1.2 1.5-3 4-.5 0 1.8Z" /> :
@@ -380,10 +381,14 @@ function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kin
             <div className="card-pill">ПОДАРОК ДЛЯ {book.recipient.trim() || "ТЕБЯ"}</div>
             <div className="cover-heading">{book.coverTitle.trim() || "Чековая книжка желаний"}</div>
             <div className="cover-count">{book.title.trim() || `${book.count} желаний`}</div>
-            <div className="cover-dates">
-              <span>Выдана: {dateLabel(book.issued)}</span>
-              <span>Действует: {dateLabel(book.validFrom)} — {dateLabel(book.validUntil)}</span>
-            </div>
+            {(book.issued || book.validFrom || book.validUntil) && (
+              <div className="cover-dates">
+                {book.issued && <span>Выдана: {dateLabel(book.issued)}</span>}
+                {(book.validFrom || book.validUntil) && (
+                  <span>Действует{book.validFrom && ` с ${dateLabel(book.validFrom)}`}{book.validUntil && ` до ${dateLabel(book.validUntil)}`}</span>
+                )}
+              </div>
+            )}
           </>
         )}
         {kind === "rules" && (
@@ -406,7 +411,7 @@ function BookCard({ book, kind, wishIndex = 0, onIconChange }: { book: Book; kin
             <div className={`wish-heading ${headline.length > 63 ? "wish-heading--small" : headline.length > 42 ? "wish-heading--medium" : ""}`}>{headline}</div>
             <div className="art-oval" style={{ backgroundColor: backdropColor }}><CardArt art={wish.art} accent={accent} image={wish.image} layout={wish.iconLayout} onChange={onIconChange} /></div>
             <div className="wish-footer">
-              <span>Действителен до {dateLabel(book.validUntil)}</span>
+              {book.validUntil && <span>Действителен до {dateLabel(book.validUntil)}</span>}
               <span>Использован: <i /></span>
             </div>
           </>
@@ -623,7 +628,7 @@ function ProjectThemes({ busy, error, onSelect }: { busy: boolean; error: string
   </div>;
 }
 
-function ProjectLanding() {
+function ProjectLanding({ price }: { price: string }) {
   const [slide, setSlide] = useState(0);
   const [autoplay, setAutoplay] = useState(true);
 
@@ -649,6 +654,10 @@ function ProjectLanding() {
           <a className="primary-button landing-cta" href="/projects/new">
             Новый проект <ArrowRight size={19} aria-hidden="true" />
           </a>
+          <div className="landing-price">
+            Создавайте и редактируйте книжку бесплатно.<br />
+            Оплата только за скачивание PDF — <strong>{price}&nbsp;<BynSymbol /></strong>.
+          </div>
         </section>
         <section className="landing-slides" aria-label="Слайды о проекте">
           <figure>
@@ -733,7 +742,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
   const [showMenu, setShowMenu] = useState(false);
   const [selectedPreview, setSelectedPreview] = useState(0);
   const [validation, setValidation] = useState("");
-  const [invoice, setInvoice] = useState<{ id: string; status: string; amount: string; personal_account?: string; qr?: string; download?: string } | null>(null);
+  const [invoice, setInvoice] = useState<{ id: string; status: string; amount: string; personal_account?: string; payment_url?: string | null; qr?: string; download?: string } | null>(null);
   const [promo, setPromo] = useState<{ code: string; amount_minor: number } | null>(null);
   const promoDialog = useRef<HTMLDialogElement>(null);
   const [promoCode, setPromoCode] = useState("");
@@ -1038,7 +1047,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
     if (window.location.pathname === "/projects/new") {
       return <ProjectThemes busy={creatingProject} error={validation} onSelect={createProject} />;
     }
-    return <><ProjectLanding />
+    return <><ProjectLanding price={price} />
       {validation && <p className="validation" role="alert">{validation}</p>}</>;
   }
 
@@ -1248,7 +1257,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
                     <div className="summary-grid"><div><strong>{book.count + 2}</strong><span>страниц всего</span></div><div><strong>{printFormat.label}</strong><span>формат бумаги</span></div></div>
                     <button type="button" className="print-button" aria-haspopup="dialog"
                       onClick={checkout}>
-                      <Download size={20} /> <span>Скачать проект за {promo ? <><del>{price}</del> {(promo.amount_minor / 100).toFixed(2).replace(".", ",")}</> : price} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></span>
+                      <Download size={20} /> <span>Скачать проект за {promo ? <><del>{price}</del> {(promo.amount_minor / 100).toFixed(2).replace(".", ",")}</> : price}&nbsp;<BynSymbol /></span>
                     </button>
                     <button type="button" className="text-button promo-link" onClick={() => {
                       setPromoCode(promo?.code ?? ""); setPromoError(""); promoDialog.current?.showModal();
@@ -1332,15 +1341,21 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
       <dialog ref={printDialog} className={(invoice?.status === "paid" || invoice?.status === "free") ? "print-order-dialog download-dialog" : "print-order-dialog"}
         aria-labelledby="print-order-title">
         <div className="icon-field-heading">
-          <h2 id="print-order-title">{(invoice?.status === "paid" || invoice?.status === "free") ? "Ваша книжка готова!" : promo?.amount_minor === 0 ? "Получение книжки" : "Сканируй QR для оплаты"}</h2>
+          <h2 id="print-order-title">{(invoice?.status === "paid" || invoice?.status === "free") ? "Ваша книжка готова!" : promo?.amount_minor === 0 ? "Получение книжки" : "Оплата PDF"}</h2>
           <button type="button" className="text-button" aria-label="Закрыть"
             onClick={() => printDialog.current?.close()}><X size={20} /></button>
         </div>
         {invoice?.status === "pending" && <>
-          <div className="payment-layout">
+          {invoice.payment_url && <div className="payment-link">
+            <a className="primary-button" href={invoice.payment_url} target="_blank" rel="noopener noreferrer">
+              <span>Перейти к оплате · {invoice.amount.replace(".", ",")}&nbsp;<BynSymbol /></span> <ArrowRight size={18} aria-hidden="true" />
+            </a>
+            <p>Счёт откроется в новой вкладке. После оплаты вернитесь сюда и нажмите «Проверить оплату».</p>
+          </div>}
+          <div className={invoice.qr ? "payment-layout" : undefined}>
             {invoice.qr && <div className="payment-qr-block">
               <img className="payment-qr" src={invoice.qr} width={220} height={220} alt="QR-код для оплаты E-POS" />
-              <p className="payment-qr-caption">Отсканируй QR-код и оплати в своём банке</p>
+              <p className="payment-qr-caption">Для оплаты с другого устройства отсканируйте QR-код в приложении банка</p>
             </div>}
             <section className="payment-manual" aria-label="Инструкция оплаты через ЕРИП">
               <h3>Для оплаты в ЕРИП:</h3>
@@ -1360,7 +1375,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
               }}>{copiedAccount ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}</button>
             </div>}
                   <p>Нажмите «Продолжить».</p></li>
-                <li><p>Проверьте сумму оплаты <strong>{invoice.amount.replace(".", ",")} <span className="byn-symbol" aria-label="белорусских рублей">BYN</span></strong> и подтвердите платёж.</p></li>
+                <li><p>Проверьте сумму оплаты <strong>{invoice.amount.replace(".", ",")}&nbsp;<BynSymbol /></strong> и подтвердите платёж.</p></li>
               </ol>
               <p className="payment-manual-note">После оплаты нажмите «Проверить оплату», затем скачайте PDF.</p>
             </section>

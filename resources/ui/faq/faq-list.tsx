@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-export default function FaqList({ items }: { items: [string, string][] }) {
+export default function FaqList({ items }: { items: [string, ReactNode][] }) {
   const [open, setOpen] = useState<number | null>(0);
   return items.map(([question, answer], index) => {
     const expanded = index === open;

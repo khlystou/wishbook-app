@@ -33,7 +33,8 @@ class ExpressPay
         return $response->json();
     }
 
-    public function create(Invoice $invoice): string
+    /** @return array{provider_id: string, payment_url: ?string} */
+    public function create(Invoice $invoice): array
     {
         $promoCode = $invoice->promo_code_id ? PromoCode::find($invoice->promo_code_id)?->code : null;
         $params = [
@@ -45,7 +46,7 @@ class ExpressPay
             'IsNameEditable' => '0',
             'IsAddressEditable' => '0',
             'IsAmountEditable' => '0',
-            'ReturnInvoiceUrl' => '0',
+            'ReturnInvoiceUrl' => '1',
             'InvoiceType' => '1',
         ];
         $fields = ['Token','AccountNo','Amount','Currency','Expiration','Info','Surname',
@@ -55,7 +56,14 @@ class ExpressPay
         if (empty($result['InvoiceNo'])) {
             throw new RuntimeException('Платёжный сервис не вернул номер счёта.');
         }
-        return (string) $result['InvoiceNo'];
+        $url = $result['InvoiceUrl'] ?? null;
+        $trusted = is_string($url) && filter_var($url, FILTER_VALIDATE_URL)
+            && preg_match('~^https://(?:[a-z0-9-]+\.)*express-pay\.by/~i', $url);
+
+        return [
+            'provider_id' => (string) $result['InvoiceNo'],
+            'payment_url' => $trusted ? $url : null,
+        ];
     }
 
     public function updateAmount(Invoice $invoice, int $minor, string $promoCode): void

@@ -200,6 +200,8 @@ button:disabled{cursor:not-allowed;opacity:.45}
   padding-inline: 20px;
   font-size: 14px;
 }
+.landing-price { margin-top: 12px; font-size: 14px; color: #536580; line-height: 1.55; }
+.landing-price strong { color: var(--rust); white-space: nowrap; }
 .landing-slides { min-width: 0; }
 .landing-slides figure { margin: 0; }
 .landing-slides img {
@@ -409,6 +411,8 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .template-birthday .stub-star { color: #ffe093; }
 
 .pattern-artwork {
+  opacity: .15;
+  mask-image: linear-gradient(to right, black, #0005 12%, #0005 63%, black 75%);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -468,7 +472,13 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .byn-symbol { font-family: "nbrb", sans-serif; font-weight: normal; font-style: normal; font-variant: normal; text-transform: none; font-feature-settings: "liga" 1; font-variant-ligatures: common-ligatures; }
 .payment-qr-block { text-align: center; margin: 20px 0 24px; }
 .payment-qr { display: block; width: 220px; max-width: 100%; height: auto; margin: 0 auto; }
-.payment-qr-caption { margin: 12px 0 0; font-weight: 800; line-height: 1.4; }
+.payment-qr-caption { margin: 8px 0 0; font-size: 13px; line-height: 1.4; }
+.payment-link .primary-button { text-decoration: none; width: 100%; }
+.payment-link p { margin: 8px 0 20px; font-size: 13px; line-height: 1.5; color: #536580; }
+@media (max-width: 650px) {
+  .payment-layout .payment-qr-block { order: 1; }
+  .payment-link .primary-button { padding-inline: 8px; font-size: 14px; }
+}
 .payment-copy { display: inline-flex; align-items: center; justify-content: center; padding: 8px; flex-shrink: 0; }
 
 .payment-actions { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }

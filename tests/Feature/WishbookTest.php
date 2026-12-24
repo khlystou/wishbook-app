@@ -197,7 +197,7 @@ class WishbookTest extends TestCase
         Http::fake(function ($request) use (&$number) {
             if (str_contains($request->url(), 'qrcode')) return Http::response(['QrCodeBody' => base64_encode('test')]);
             if (str_contains($request->url(), '/status')) return Http::response(['Status' => 5]);
-            $this->assertSame('5,53', $request['Amount']);
+            $this->assertSame('4,13', $request['Amount']);
             $this->assertMatchesRegularExpression('/^Книжка желаний: [0-9a-f]{12}\r\nПромокод: NEWYEAR2027$/uD', $request['Info']);
             return Http::response(['InvoiceNo' => ++$number]);
         });
@@ -243,7 +243,7 @@ class WishbookTest extends TestCase
         $status = 1;
         Http::fake(function ($request) use (&$status) {
             if ($request->method() === 'PUT') {
-                $this->assertSame('5,53', $request['Amount']);
+                $this->assertSame('4,13', $request['Amount']);
                 $this->assertMatchesRegularExpression('/^Книжка желаний: [0-9a-f]{12}\r\nПромокод: NEWYEAR2027$/uD', $request['Info']);
                 $this->assertSame('123', (string) $request['InvoiceId']);
                 return Http::response(['Success' => true]);
@@ -256,11 +256,11 @@ class WishbookTest extends TestCase
         $base = '/api/projects/'.$id;
         $invoice = $this->postJson($base.'/invoices')->assertOk()->json('id');
         $this->postJson($base.'/promo', ['code' => 'missing'])->assertStatus(422);
-        $this->postJson($base.'/promo', ['code' => 'newyear2027'])->assertOk()->assertJsonPath('amount_minor', 553);
+        $this->postJson($base.'/promo', ['code' => 'newyear2027'])->assertOk()->assertJsonPath('amount_minor', 413);
         Http::assertSent(fn ($request) => $request->method() === 'PUT');
-        $this->assertDatabaseHas('invoices', ['id' => $invoice, 'amount_minor' => 553, 'promo_redeemed_at' => null]);
+        $this->assertDatabaseHas('invoices', ['id' => $invoice, 'amount_minor' => 413, 'promo_redeemed_at' => null]);
         $status = 3;
-        $this->getJson($base.'/invoices/'.$invoice)->assertOk()->assertJsonPath('amount','5.53');
+        $this->getJson($base.'/invoices/'.$invoice)->assertOk()->assertJsonPath('amount','4.13');
         $first = Invoice::findOrFail($invoice)->promo_redeemed_at;
         $this->assertNotNull($first);
         $this->travel(1)->minute();
@@ -268,26 +268,47 @@ class WishbookTest extends TestCase
         $this->assertSame($first, Invoice::findOrFail($invoice)->promo_redeemed_at);
     }
 
+    public function test_manual_payment_remains_available_without_a_trusted_link_or_qr(): void
+    {
+        config(['expresspay.token' => 'test-token', 'expresspay.secret' => 'test-secret']);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/invoices?*' => Http::response(['InvoiceNo' => 123, 'InvoiceUrl' => 'https://express-pay.by.example.org/test']),
+            '*/qrcode/getqrcode/*' => Http::response([], 503),
+        ]);
+        $id = $this->postJson('/api/projects', $this->payload())->json('id');
+        $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()
+            ->assertJsonPath('status', 'pending')
+            ->assertJsonPath('payment_url', null)
+            ->assertJsonPath('qr', null)
+            ->assertJsonPath('download', null)
+            ->assertJsonPath('personal_account', '45771-1-'.Invoice::firstOrFail()->account_no);
+    }
+
     public function test_epos_amount_qr_and_idempotency(): void
     {
         config(['expresspay.token' => 'test-token', 'expresspay.secret' => 'test-secret']);
         Http::preventStrayRequests();
         Http::fake([
-            '*/invoices?*' => Http::response(['InvoiceNo' => 123]),
+            '*/invoices?*' => Http::response(['InvoiceNo' => 123, 'InvoiceUrl' => 'https://express-pay.by/test']),
             '*/qrcode/getqrcode/*' => Http::response(['QrCodeBody' => base64_encode('test')]),
             '*/invoices/123/status*' => Http::response(['Status' => 3]),
         ]);
         $id = $this->postJson('/api/projects', $this->payload())->json('id');
         $invoice = $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()
-            ->assertJsonPath('amount', '7.90')->assertJsonPath('currency', 'BYN')->json();
-        $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()->assertJsonPath('id', $invoice['id']);
+            ->assertJsonPath('amount', '5.90')->assertJsonPath('currency', 'BYN')->json();
+        $this->assertSame('https://express-pay.by/test', $invoice['payment_url']);
+        $this->postJson('/api/projects/'.$id.'/invoices')->assertOk()->assertJsonPath('id', $invoice['id'])
+            ->assertJsonPath('payment_url', $invoice['payment_url']);
+        Http::assertSent(fn ($request) => $request->method() === 'POST' && $request['ReturnInvoiceUrl'] === '1');
         $this->assertDatabaseCount('invoices', 1);
         $this->assertSame('45771-1-'.Invoice::findOrFail($invoice['id'])->account_no, $invoice['personal_account']);
         Http::assertSent(fn ($request) => $request->method() === 'POST'
             && $request['Info'] === 'Книжка желаний: '.Str::afterLast($id, '-'));
-        Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '7,90' && ($request['IsAmountEditable'] ?? null) === '0');
+        Http::assertSent(fn ($request) => ($request['Amount'] ?? null) === '5,90' && ($request['IsAmountEditable'] ?? null) === '0');
         Http::assertSent(fn ($request) => ($request['PaymentMethodId'] ?? null) === '2');
-        $this->getJson('/api/projects/'.$id.'/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('status', 'paid');
+        $this->getJson('/api/projects/'.$id.'/invoices/'.$invoice['id'])->assertOk()->assertJsonPath('status', 'paid')
+            ->assertJsonPath('payment_url', null);
         $paid = Invoice::findOrFail($invoice['id']);
         $url = URL::temporarySignedRoute('invoice.render', now()->addMinute(), ['invoice' => $paid->id], false);
         $this->getJson($url)->assertOk()->assertJsonPath('book.title', 'Тест');
