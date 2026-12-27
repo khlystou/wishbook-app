@@ -34,6 +34,15 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+function reachMetrikaGoal(goal: "sale" | "promocode") {
+  try {
+    const ym = (window as Window & { ym?: (counter: number, method: "reachGoal", target: string) => void }).ym;
+    if (typeof ym === "function") ym(114113381, "reachGoal", goal);
+  } catch {
+    // Analytics must not interrupt checkout.
+  }
+}
+
 type Art = "sparkles" | "gift" | "gamepad" | "burger" | "dice" | "heart" | "shopping" | "cake" | "movie" | "car" | "hotwheels";
 const DEFAULT_ICON_LAYOUT = { x: 0, y: 0, size: 100 };
 type IconLayout = typeof DEFAULT_ICON_LAYOUT;
@@ -868,6 +877,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
   }
 
   async function checkout() {
+    reachMetrikaGoal("sale");
     setDownloadError("");
     printDialog.current?.showModal();
     setPaymentBusy(true); setPaymentError(""); setPaymentNotice(""); setInvoice(null);
@@ -1261,6 +1271,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
                     </button>
                     <button type="button" className="text-button promo-link" onClick={() => {
                       setPromoCode(promo?.code ?? ""); setPromoError(""); promoDialog.current?.showModal();
+                      reachMetrikaGoal("promocode");
                     }}>{promo ? "Промокод: " + promo.code : "Есть промокод?"}</button>
                   </div>
                 )}
