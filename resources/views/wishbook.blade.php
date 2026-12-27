@@ -26,7 +26,7 @@
       k.async=1; k.src=r; a.parentNode.insertBefore(k,a);
     })(window, document, 'script', 'https://mc.yandex.ru/metrika/tag.js?id=114113381', 'ym');
     ym(114113381, 'init', {
-      ssr:true, webvisor:!isProject, clickmap:!isProject, ecommerce:"dataLayer",
+      ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer",
       referrer:referrer?.href ?? "", url:location.origin + analyticsPath, accurateTrackBounce:true, trackLinks:!isProject
     });
   }

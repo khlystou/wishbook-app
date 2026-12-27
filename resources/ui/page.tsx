@@ -1108,7 +1108,7 @@ export default function Home({ priceMinor }: { priceMinor: number }) {
 
   return (
     <>
-      <div className="app-shell ym-hide-content">
+      <div className="app-shell">
         <header className="topbar">
           <div className="editor-brand"><a className="home-back" href="/" aria-label="Вернуться на главную" onClick={() => setShowMenu(false)}><ArrowLeft size={20} /></a><div className="brand"><span className="brand-mark"><Star size={19} fill="currentColor" strokeWidth={1.5} /></span><span>Мастер желаний</span></div></div>
           <div className="topbar-right"><span className="autosave"><span /> {saveStatus}</span><span className="topbar-divider" /><span className="topbar-format">{printFormat.label} · горизонтально</span></div>
