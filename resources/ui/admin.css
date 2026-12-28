@@ -1,0 +1,376 @@
+@font-face {
+    font-family: nbrb;
+    src: url('/fonts/nbrb.woff2') format('woff2');
+}
+.byn-symbol {
+    font-family: nbrb;
+    font-weight: 400;
+    font-feature-settings: 'liga' 1;
+}
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: #f8f7f3;
+    color: #253456;
+    font:
+        14px 'Segoe UI',
+        Arial,
+        sans-serif;
+}
+header,
+.line,
+.brand,
+button,
+a,
+nav,
+.tools,
+.actions,
+footer,
+.check,
+.search {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+header,
+.line {
+    justify-content: space-between;
+}
+header {
+    background: white;
+    padding: 16px 5%;
+    border-bottom: 1px solid #ebe9e5;
+}
+header span,
+small,
+.empty,
+h1 span {
+    color: #68758e;
+}
+.brand {
+    font-size: 19px;
+    letter-spacing: -0.6px;
+    gap: 12px;
+}
+.brand i {
+    background: #ffd566;
+    color: #bd4434;
+    padding: 8px;
+    display: flex;
+    border-radius: 12px;
+    transform: rotate(-7deg);
+}
+main {
+    width: min(1140px, 92%);
+    margin: 36px auto;
+}
+button,
+input,
+select,
+a {
+    font: inherit;
+    color: inherit;
+    border: 1px solid #dfe3ea;
+    border-radius: 10px;
+    background: white;
+    padding: 10px 14px;
+    min-height: 40px;
+}
+button,
+a {
+    cursor: pointer;
+    justify-content: center;
+    font-weight: 600;
+    white-space: nowrap;
+}
+button:hover,
+a:hover {
+    background: #f1f4fa;
+}
+button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+button svg,
+a svg,
+.search svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+}
+nav {
+    gap: 4px;
+    background: #ecece9;
+    border-radius: 14px;
+    padding: 4px;
+    width: fit-content;
+}
+nav button {
+    background: transparent;
+    border: none;
+    color: #5b6780;
+}
+nav [aria-pressed='true'] {
+    background: white;
+    box-shadow: 0 2px 5px #23345614;
+    color: #253456;
+}
+.primary {
+    background: #cc483b;
+    color: white;
+    border-color: transparent;
+}
+.primary:hover {
+    background: #b13e32;
+}
+.danger {
+    color: #bb4236;
+}
+h1 {
+    font-size: 30px;
+    letter-spacing: -1px;
+    margin: 28px 0 22px;
+}
+h1 span {
+    font-size: 18px;
+    margin-left: 5px;
+    letter-spacing: 0;
+}
+h2 {
+    margin: 0;
+}
+section,
+.panel {
+    border-radius: 20px;
+    background: white;
+    box-shadow: 0 10px 38px #25345609;
+    border: 1px solid #e9e8e6;
+    overflow: hidden;
+}
+.tools {
+    padding: 20px;
+    flex-wrap: wrap;
+}
+.search {
+    flex: 1;
+    position: relative;
+    min-width: 210px;
+}
+.search svg {
+    position: absolute;
+    left: 14px;
+    color: #68758e;
+}
+.search input {
+    padding-left: 40px;
+}
+input {
+    width: 100%;
+    min-width: 0;
+}
+input:read-only:not([type='checkbox']) {
+    background: #f5f6f9;
+}
+.scroll {
+    overflow: auto;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+th,
+td {
+    padding: 17px 20px;
+    border-bottom: 1px solid #edf0f4;
+    white-space: nowrap;
+}
+td:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 230px;
+    max-width: 340px;
+}
+th {
+    background: #f6f8fb;
+    color: #64718a;
+    font-size: 12px;
+}
+small {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+}
+.actions {
+    justify-content: flex-end;
+}
+td button,
+td a {
+    padding: 7px 10px;
+    min-height: 34px;
+}
+.link {
+    border: none;
+    color: #42649f;
+    padding: 0;
+    min-height: 24px;
+    font-size: 12px;
+}
+.badge {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 30px;
+    background: #edf0f5;
+    font-size: 12px;
+    font-weight: 600;
+}
+.active,
+.paid,
+.free,
+[role='status'] {
+    background: #e1f6ed;
+    color: #176752;
+}
+.pending,
+.partial,
+.creating {
+    background: #fff2ce;
+    color: #89580e;
+}
+.expired,
+.unknown,
+.full,
+[role='alert'] {
+    background: #fff0ed;
+    color: #af3d32;
+}
+footer {
+    justify-content: flex-end;
+    padding: 15px 20px;
+    gap: 16px;
+    font-size: 13px;
+}
+p {
+    padding: 12px 18px;
+    margin: 0;
+}
+.empty {
+    text-align: center;
+    padding: 70px 16px;
+}
+.center {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    margin: auto;
+}
+dialog {
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    color: inherit;
+}
+dialog::backdrop {
+    background: #17264966;
+}
+.panel {
+    width: min(410px, 90vw);
+    padding: 30px;
+    display: grid;
+    gap: 18px;
+}
+.panel h1 {
+    margin: 10px 0 0;
+    font-size: 25px;
+}
+.panel label {
+    font-size: 13px;
+    font-weight: 600;
+}
+.panel input {
+    margin-top: 7px;
+    font-size: 16px;
+    font-weight: 400;
+}
+.check input {
+    width: 18px;
+    min-height: 18px;
+    margin: 0;
+    accent-color: #cc483b;
+}
+@media (max-width: 680px) {
+    header span,
+    nav svg {
+        display: none;
+    }
+    .brand {
+        font-size: 16px;
+        gap: 8px;
+    }
+    main {
+        margin: 20px auto;
+    }
+    nav {
+        width: 100%;
+    }
+    nav button {
+        flex: 1;
+        padding: 8px 4px;
+        font-size: 13px;
+    }
+    h1 {
+        font-size: 23px;
+    }
+    .tools {
+        padding: 14px;
+    }
+    .search {
+        flex-basis: 100%;
+    }
+    select {
+        flex: 1;
+    }
+    .panel {
+        padding: 20px;
+    }
+    thead {
+        display: none;
+    }
+    table,
+    tbody {
+        display: block;
+    }
+    tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        border-top: 1px solid #edf0f4;
+        padding: 16px;
+    }
+    td {
+        padding: 0;
+        border: 0;
+        font-size: 13px;
+    }
+    td:first-child,
+    td:last-child {
+        flex-basis: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+    td:last-child:empty {
+        display: none;
+    }
+    td .actions {
+        justify-content: flex-start;
+    }
+    td:nth-child(4) {
+        color: #68758e;
+    }
+    td[data-step]::before {
+        content: 'Шаг ';
+    }
+}

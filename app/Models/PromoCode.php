@@ -7,8 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 class PromoCode extends Model
 {
     public $timestamps = false;
+
     protected $guarded = [];
-    protected $casts = ['expires_at' => 'datetime'];
+
+    protected $casts = ['expires_at' => 'datetime', 'active' => 'boolean'];
 
     public function setCodeAttribute(string $value): void
     {
@@ -24,8 +26,11 @@ class PromoCode extends Model
     // and expirations free an unpaid invoice's slot.
     public function checkAvailable(?Invoice $existing = null): void
     {
+        abort_if($this->active === false, 422, 'Промокод отключён.');
         abort_if($this->expires_at?->isPast(), 422, 'Срок действия промокода истёк.');
-        if ($this->use_limit === null) return;
+        if ($this->use_limit === null) {
+            return;
+        }
         $used = Invoice::where('promo_code_id', $this->id)
             ->when($existing, fn ($q) => $q->where('id', '!=', $existing->id))
             ->where(fn ($q) => $q->whereNotNull('promo_redeemed_at')
