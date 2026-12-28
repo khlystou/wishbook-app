@@ -30,13 +30,19 @@ Schedule::command('model:prune', ['--model' => [Project::class]])
     ->hourlyAt(10)
     ->withoutOverlapping();
 
-Artisan::command('admin:create {email}', function () {
+Artisan::command('admin:create {email} {--password= : Пароль администратора, по умолчанию вводится скрыто}', function () {
     $email = trim($this->argument('email'));
-    $password = $this->secret('Пароль администратора (минимум 12 символов)');
-    validator(compact('email', 'password'), [
+    $minimum = app()->environment('local') ? 6 : 12;
+    $password = $this->option('password') ?? $this->secret("Пароль администратора (минимум {$minimum} символов)");
+    $validator = validator(compact('email', 'password'), [
         'email' => 'required|email|max:255|unique:users,email',
-        'password' => 'required|string|min:12|max:72',
-    ])->validate();
+        'password' => "required|string|min:{$minimum}|max:72",
+    ]);
+    if ($validator->fails()) {
+        $this->error($validator->errors()->first());
+
+        return 1;
+    }
 
     $user = new User(['name' => 'Администратор', 'email' => $email, 'password' => $password]);
     $user->is_admin = true;

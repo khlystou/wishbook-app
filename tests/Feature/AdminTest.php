@@ -15,6 +15,26 @@ class AdminTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_password_option_creates_an_admin_without_prompting(): void
+    {
+        $email = 'cli@example.org';
+        $password = 'test-password-123';
+        $this->artisan('admin:create', ['email' => $email, '--password' => $password, '--no-interaction' => true])
+            ->doesntExpectOutputToContain($password)
+            ->assertSuccessful();
+        $this->postJson('/adminpanel/login', compact('email', 'password'))->assertNoContent();
+        $this->artisan('admin:create', ['email' => $email, '--password' => 'another-password'])->assertFailed();
+    }
+
+    public function test_short_admin_password_is_only_allowed_locally(): void
+    {
+        $options = ['email' => 'local@example.org', '--password' => 'demo12'];
+        $this->artisan('admin:create', $options)->assertFailed();
+        $this->assertDatabaseMissing('users', ['email' => $options['email']]);
+        $this->app->detectEnvironment(fn () => 'local');
+        $this->artisan('admin:create', $options)->assertSuccessful();
+    }
+
     public function test_only_admins_can_sign_in_and_access_management_routes(): void
     {
         $this->withoutVite()->get('/adminpanel')->assertOk();
