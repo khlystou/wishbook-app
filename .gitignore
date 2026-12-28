@@ -41,6 +41,10 @@ yarn-error.log*
 # Workspace scaffolding and publication archives
 /.agents/
 /.codex/
+/.claude/skills/
+/.junie/skills/
+/.junie/mcp/mcp.json
+/.mcp.json
 /outputs/
 /work/
 
